@@ -1,0 +1,403 @@
+# Segun's AMM Verifiability (SAV)
+
+**Proof-carrying pricing curves for Uniswap v4 hooks**
+
+---
+
+## 0. How to use this README
+
+This file is the single source of truth for this project. It contains:
+
+1. What the project is and what it is not (sections 1 to 3)
+2. The mathematical setup and the Margin Theorem, in full (sections 4 to 6)
+3. The open lemma(section 7)
+4. Design decisions made and still open (section 8)
+5. Uniswap v4 hook design notes (section 9)
+6. Deliverables, repo layout, tooling and a phased roadmap (sections 10 to 13)
+7. Risks, related work, glossary(sections 14 to 17)
+
+**If you only have five minutes:** read sections 2, 6 and 7, then jump to the roadmap in section 13.
+
+---
+
+## 1. Summary
+
+Custom AMM hooks let developers write their own pricing functions, but nothing verifies those functions are mathematically safe. SAV asks: *can a Uniswap v4 hook enforce verifiable mathematical properties of a developer-supplied pricing curve?* The curve is a polynomial (or piecewise polynomial) in **Bernstein form**. Its coefficients give cheap, sufficient, on-chain-checkable conditions for **monotonicity, convexity and bounded derivatives**. The developer finds a certificate off-chain (coefficients, possibly a subdivision), and the hook only **verifies** it at initialization, then restricts swaps to the certified domain and applies a post-swap integer check. A **Margin Theorem** links the real-valued certificate to what the fixed-point Solidity code actually does.
+
+**Mathematical foundation:** real analysis, polynomial approximation (Bernstein/Chebyshev), interval arithmetic, formal verification.
+
+## 2. Scope (what this project is)
+
+**In scope**
+- Two-asset pricing curves of the form y = g(x) on a bounded interval [a, b]
+- Certificate format and on-chain checker for polynomial / piecewise-polynomial curves in Bernstein form
+- Numerical layer: fixed-point de Casteljau evaluation error bound E, and the Margin Theorem
+- A reference Uniswap v4 hook that enforces the certified domain
+- Formal proof (Lean 4) of the Bernstein shape conditions; checker-correctness evidence for the Solidity code
+- Benchmarks: bounded-domain constant-product approximation, StableSwap-like curve
+
+**Out of scope (future work)**
+- Multi-asset pools. Notes for later: v4 pools are two-currency, so options are (a) a hub hook holding N-asset reserves and exposing pairwise pools, or (b) composing pools by routing. The tractable case is **separable invariants** (sum of convex monotone phi_i(x_i) = k), which reduce to univariate certificates. General multivariate Bernstein needs (n+1)^d coefficients and is expensive.
+- Non-separable invariants (Curve-style)
+
+## 3. Why this is a contribution
+
+- Existing work verifies *specific, fixed* AMM models. SAV targets *arbitrary developer-supplied curves* and ships the evidence **with the curve**, checked on-chain.
+- The discovery/verification split (expensive search off-chain, cheap check on-chain) is what makes "proof-carrying" literal.
+- The Margin Theorem turns "certified in the reals" into explicit quantitative statements about the integer implementation.
+
+**Caveat on novelty:** parts (iii) and (iv) of the theorem mostly follow from the post-swap check plus one-sided rounding. The new content is the *quantitative* link: certificate (m, M) from Bernstein coefficients plus rounding bound E gives explicit scales at which Solidity behavior matches the certified real curve. Position the paper around that, not around solvency alone.
+
+---
+
+## 4. Mathematical setup
+
+### 4.1 Curve and conventions
+
+- x = reserve of the asset sold **into** the pool; y = reserve of the asset paid **out**.
+- Curve: y = g(x), x in [a, b], g a polynomial of degree n in Bernstein form (or a sequence of such pieces).
+- Sign convention: g is **decreasing** and **convex**.
+  - Decreasing: more X in the pool means less Y.
+  - Convex (g'' >= 0): marginal price (Y per X) falls as a trader sells X into the pool. Check with y = k/x.
+
+### 4.2 Bernstein form and the coefficient conditions
+
+On [a, b], with t = (x - a)/(b - a) in [0, 1]:
+
+g(x) = sum_{i=0..n} c_i * C(n,i) * t^i * (1-t)^(n-i)
+
+Sufficient conditions (all O(n) integer operations):
+
+| Property | Condition on coefficients c_i |
+|---|---|
+| Monotone decreasing | c_0 >= c_1 >= ... >= c_n (strict for strict) |
+| Derivative bounds | Scaled first differences: n/(b-a) * (c_{i+1} - c_i) in [-M, -m] for all i |
+| Convex | Second differences c_{i+2} - 2c_{i+1} + c_i >= 0 for all i |
+| C0 at breakpoint | Last coefficient of piece k equals first coefficient of piece k+1 |
+| C1 at breakpoint | Scaled first differences match across the joint (account for each piece's own interval length) |
+
+These are **sufficient, not necessary**. If they fail on a good curve, subdivide.
+
+### 4.3 Subdivision
+
+de Casteljau at t = 1/2 splits [a, b] into two sub-intervals with new Bernstein coefficients. The gap between control polygon and curve shrinks quadratically with subdivision depth, so repeated subdivision eventually passes the checks for any curve that truly satisfies the property with a strict margin.
+
+### 4.4 Integer implementation
+
+- Reserves are integers in fixed units. Grid D = integers in [a, b].
+- Implementation g_hat : D -> integers is the hook's **fixed-point de Casteljau** evaluation with **every division rounded up**.
+- Evaluation error e(x) = g_hat(x) - g(x).
+
+---
+
+## 5. Hook behavior (mathematical rule)
+
+State is (x, y). **Slack** sigma = y - g_hat(x).
+
+- **Exact-in (sell dx of X):** dy_out = max(0, g_hat(x) - g_hat(x + dx)), with x + dx <= b.
+- **Y-in or exact-out:** an off-chain-quality solver (Newton or bisection) proposes the new x. The hook **accepts only if post-swap slack sigma' >= sigma**.
+- A buggy or approximate solver can only cause a **revert**, never a loss. This is why the post-swap check carries the safety guarantees.
+- Out-of-domain trades: revert, or clamp under a defined policy (still an open design choice, see section 8).
+
+---
+
+## 6. The Margin Theorem (full statement)
+
+### 6.1 Assumptions
+
+- **Certified curve:** hook-validated integer Bernstein coefficients give -M <= g'(x) <= -m < 0 on [a, b]. The curve is *defined by the stored integer coefficients*, so coefficient quantization adds no error. Whether g approximates a target invariant (e.g. xy = k) is a **separate** question.
+- **Assumption A (evaluation bound):** 0 <= e(x) <= E for all x in D.
+- Delta* = E / m.
+- Initial state satisfies y_0 >= g_hat(x_0), and every swap is accepted under the rule in section 5.
+
+### 6.2 Statements
+
+**(i) Directional monotonicity at scale Delta\*.** For grid points x < x' with x' - x > Delta*:
+
+m(x' - x) - E <= g_hat(x) - g_hat(x') <= M(x' - x) + E, and the lower bound is positive.
+
+So g_hat is strictly decreasing at every scale above Delta*. If E < m, g_hat is strictly decreasing on the **entire** integer grid.
+
+**(ii) Quote fidelity.** For an unclamped exact-in swap, |dy_out - (g(x) - g(x + dx))| <= E. The effective price dy/dx lies in [m - E/dx, M + E/dx], positive for dx > Delta*.
+
+**(iii) Solvency without accumulation.** For every t: y_t >= g_hat(x_t) >= g(x_t). The pool never holds less Y than the true certified curve requires, however many trades occur.
+
+**(iv) No profitable cycles.** For any accepted sequence of swaps, the trader's net Y receipts satisfy y_0 - y_T <= g_hat(x_0) - g_hat(x_T). In particular any sequence returning x to x_0 ends with y_T >= y_0.
+
+**(v) Inverse fidelity.** If a Y-in swap deposits dy_in and k* solves g(x - k*) = g(x) + dy_in, the accepted maximal k_hat satisfies |k_hat - k*| <= E/m, up to one grid unit.
+
+### 6.3 Proof sketches
+
+- **(i)** g_hat(x) - g_hat(x') = [g(x) - g(x')] + e(x) - e(x'). The mean value theorem puts the bracket in [m(x'-x), M(x'-x)]. Assumption A gives e(x) - e(x') in [-E, E].
+- **(ii)** dy_out - dy_ideal = e(x) - e(x + dx), which lies in [-E, E].
+- **(iii)** The acceptance rule gives sigma_{t+1} >= sigma_t, so sigma_t >= sigma_0 >= 0. Since e >= 0, y_t >= g_hat(x_t) >= g(x_t).
+- **(iv)** sigma_T >= sigma_0 rearranges to the stated inequality.
+- **(v)** Feasibility of k requires g_hat(x - k) <= g_hat(x) + dy_in. Using g <= g_hat <= g + E and g(x-k) - g(x-k*) >= m(k - k*) for k > k*, any feasible k exceeds k* by at most E/m. Conversely every k <= k* - E/m is feasible, so the maximal k_hat is within E/m of k*. **Re-check this proof carefully before relying on it; it was sketched, not fully worked.**
+
+### 6.4 Corrections made during design (do not regress)
+
+1. **Threshold is E/m, not 2E/m.** 2E/m is for symmetric rounding. Directed (round-up) rounding makes the error one-sided and halves the threshold.
+2. **Round-trip safety does not depend on trade size.** With the slack-monotone check, (iv) holds for *all* sizes. The margin governs the scale at which the curve is monotone and quotes are faithful, i.e. (i), (ii), (v).
+3. **Minimum trade size** Delta_x_min = floor(E/m) + 1 is a **quality guard** against dust trades returning zero output, **not** a solvency guard.
+
+### 6.5 Caveats still to resolve in the theorem
+
+- **Fees** only increase sigma, so they strengthen (iii) and (iv), but (ii) and (v) need re-statement.
+- **Piecewise curves:** adjacent pieces must produce the **same g_hat value** at breakpoints, otherwise E must be doubled at joints.
+- **Liquidity scaling:** with normalized domain x/L, g, m, M and E rescale with L. Check Delta* stays meaningful for small pools.
+- **Units:** m is dimensionless only if X and Y use consistent scaling. Fix the representation in the formal spec.
+- **Clamping** interacts with (ii): statements apply to unclamped swaps only.
+
+---
+
+## 7. NEXT TASK: Lemma 1 (evaluation error bound)
+
+E feeds every result above, so settle this first.
+
+**Claim to prove.** With all de Casteljau divisions rounded up and the parameter t rounded **down**, Assumption A holds with
+
+E <= n + M * eps_t
+
+where n is the degree and eps_t is the x-error from rounding t = (x - a)/(b - a) down (in x units, eps_t = (b - a) * 2^(-p) if t has p fractional bits).
+
+**Proof idea.**
+- Each de Casteljau step is a convex combination of two values. If both inputs carry error in [0, eps], the output carries error in [0, eps] (convex combinations do not amplify).
+- Each ceiling division adds an error in [0, 1) ulp. Over n levels, accumulated error is < n ulp.
+- Rounding t down means the effective evaluation point x_eff <= x. Since g is decreasing, g(x_eff) >= g(x), so this contribution is also **nonnegative**, bounded by M * eps_t via the mean value theorem. One-sidedness is what keeps e(x) >= 0.
+
+**Things to verify while proving it**
+- That intermediate fixed-point scaling (the denominator in each convex combination step) is handled so the "1 ulp per level" claim is actually true in Solidity integer arithmetic. Decide the representation of t (Q-format, e.g. Q0.64 or an integer numerator over 2^p) first.
+- Whether coefficient magnitudes can overflow intermediate products. Use `mulDiv`-style 512-bit intermediates if needed.
+- That rounding up at **every** level is implementable without a sign problem for negative differences (write the convex combination as c_i + ceil(t*(c_{i+1} - c_i)) style carefully, because ceiling of a negative number rounds toward zero in truncating division).
+- Whether the bound should be stated per piece, with E = max over pieces for a piecewise curve.
+
+**Deliverable of this task:** a precise lemma statement, a proof, a Python exact-rational script that **empirically checks** the bound on random and adversarial inputs, and one concrete numeric example (e.g. degree n = 8, specific coefficients) giving a first benchmark value of E and Delta*.
+
+---
+
+## 8. Design decisions
+
+### Decided
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D0 | Center the project on the certificate primitive, not generic AMM verification | Novelty and defensibility |
+| D1 | Discovery off-chain, verification on-chain | Cheap gas, deterministic |
+| D2 | Round up everywhere in evaluation; round t down | One-sided error, gives the E/m threshold |
+| D3 | Enforce a post-swap slack check (sigma' >= sigma) | Makes solver correctness irrelevant to safety |
+| D4 | Curves defined on a normalized domain (x/L) | Deposits and withdrawals rescale rather than change the curve |
+| D5 | Certify the curve defined by the stored integer coefficients | No quantization error in the certificate |
+
+### Open
+
+| ID | Question | Options and notes |
+|---|---|---|
+| O1 | **Certificate shape.** Does the certificate include subdivision, or is the curve stored directly as a piecewise polynomial? | **Option A:** single polynomial plus subdivision certificate. The hook must verify the subdivision is correct on-chain (de Casteljau at t = 1/2 yields dyadic rationals, so coefficients must be scaled by powers of 2 to stay exact). **Option B:** the curve *is* a piecewise polynomial, each piece with its own integer coefficients, and the certificate is just the per-piece shape conditions plus joint conditions. **Recommended for the MVP: B**, because it avoids on-chain subdivision verification. Option A can be a later extension. Note the original wording "the certificate is the subdivision itself" corresponds to A. |
+| O2 | Boundary policy | Revert vs clamp vs fee spike near the edge of [a, b] |
+| O3 | Fee model and how it enters (ii) and (v) | Fee on input, on output, or via slack |
+| O4 | Piece lookup on-chain | Binary search over breakpoints; bound its gas |
+| O5 | Newton vs bisection for inverse | Certificate gives unique root and convergence guarantee; pick and prove an iteration cap |
+| O6 | Number format for t and coefficients | Q-format width, signedness, overflow bounds |
+| O7 | Approximation of target invariants | Chebyshev/Remez approximation first, then convert to Bernstein. Bernstein-only approximation converges slowly |
+| O8 | Liquidity add/remove accounting under normalization | Exactly how L is tracked and how rounding at deposit/withdraw affects slack |
+
+---
+
+## 9. Uniswap v4 hook design notes
+
+**Verify all of these against the current v4 docs and core repo before coding; the API evolves.**
+
+- v4 pools are **two-currency** pools managed by the singleton `PoolManager`. A custom-curve hook typically takes over swap pricing and **custom accounting** rather than using native concentrated liquidity.
+- Relevant hook entry points: `beforeInitialize` (validate and store the certificate), `beforeSwap` (compute and return the delta), and the return-delta permission flag for `beforeSwap` so the hook's amounts override the pool's.
+- **Hook address permissions are encoded in the address bits.** Deploy via CREATE2 with a salt-mining helper so the address matches the required permission flags.
+- Exact-in vs exact-out follows the sign convention of the specified amount in swap params (verify which sign means input).
+- Settlement: the hook interacts with `PoolManager` via take/settle flows and must keep its own reserves consistent with the slack check.
+- Liquidity provisioning for a custom-curve hook is the hook's own responsibility (deposit, withdraw, L tracking). Disable or neutralize native liquidity modification if the design requires it.
+
+**Hook skeleton**
+
+```
+beforeInitialize(key, sqrtPrice):
+    load certificate (pieces, coefficients, breakpoints, m, M, E)
+    verify shape conditions per piece (monotone, bounds, convex)
+    verify joint conditions (C0, and C1 if required)
+    store certified domain [a, b] and constants
+
+beforeSwap(sender, key, params):
+    determine direction and exact-in/out
+    evaluate g_hat via fixed-point de Casteljau (round up, t down)
+    for inverse direction: solve with capped iterations
+    enforce domain (revert/clamp per O2)
+    enforce min trade size (quality guard)
+    enforce post-swap slack: y' - g_hat(x') >= y - g_hat(x)
+    return BeforeSwapDelta
+```
+
+---
+
+## 10. Deliverables
+
+| # | Deliverable | Done when |
+|---|---|---|
+| 1 | **Certificate format spec** | Written spec: coefficient encoding, pieces, breakpoints, scaling, m, M, E fields |
+| 2 | **Off-chain certificate generator** (Python) | Takes a polynomial, domain, target m/M; outputs coefficients (and subdivision if Option A) and a pass/fail report using exact rationals |
+| 3 | **`BernsteinCert` Solidity library** | Verifies shape and joint conditions; evaluates via fixed-point de Casteljau; gas-benchmarked |
+| 4 | **`CertifiedCurveHook`** (Uniswap v4) | Enforces certified domain, post-swap slack check, min trade size; passes Foundry tests |
+| 5 | **Lean 4 theorems** | Control-polygon conditions imply monotonicity, convexity and derivative bounds (builds on Mathlib's Bernstein polynomials) |
+| 6 | **Margin Theorem write-up** | Lemma 1 plus parts (i) to (v), fully proven, with fees and piecewise handled |
+| 7 | **Checker-correctness evidence** | Solidity checker equivalent to the spec via Certora or Halmos plus differential tests vs exact-rational Python |
+| 8 | **Benchmarks** | (a) constant-product approximation on a bounded domain, (b) StableSwap-like curve; each with degree, certified m/M, E, Delta*, approximation error vs target, gas cost |
+| 9 | **Paper / proposal** | Rewritten around the certificate primitive and Margin Theorem, with related work positioned |
+
+**Minimum viable set:** 1, 2, 3, 4, 6 (with Lemma 1) and one benchmark.
+
+---
+
+## 11. Verification plan
+
+1. **Formal proof (Lean 4):** Bernstein shape conditions imply monotonicity, convexity and derivative bounds. Check what Mathlib already provides for Bernstein polynomials before writing anything new.
+2. **Checker correctness:** Solidity checker matches the spec. Use Certora or Halmos for symbolic checks and differential testing against exact-rational Python (`fractions.Fraction`).
+3. **Numerical analysis:** prove the n-ulp evaluation bound (Lemma 1) and the Margin Theorem. Empirically stress the bound in Python before trusting it.
+4. **Hook-level testing (Foundry):** invariant and fuzz tests covering extreme reserves, dust trades, repeated small swaps, round trips, boundary behavior, and liquidity add/remove.
+
+**Properties to encode as Foundry invariants**
+- slack never decreases across any accepted swap
+- any sequence returning x to x_0 leaves y >= y_0
+- g_hat is strictly decreasing at scales above Delta*
+- reserves stay within [a, b]
+- checker rejects every coefficient set violating a stated condition
+
+---
+
+## 12. Suggested repository layout
+
+```
+sav/
+  README.md                  <- this file
+  docs/
+    spec.md                  <- certificate format and swap rule
+    margin-theorem.md        <- theorem, proofs, corrections log
+    decisions.md             <- design decision log (section 8)
+    paper/                   <- rewritten proposal / paper
+  offchain/
+    certgen/                 <- Python certificate generator
+    reference/               <- exact-rational reference evaluator
+    experiments/             <- empirical E and Delta* checks
+  contracts/
+    src/
+      BernsteinCert.sol
+      CertifiedCurveHook.sol
+    test/                    <- Foundry unit, fuzz, invariant tests
+    script/                  <- deployment, CREATE2 salt mining
+  lean/
+    SAV/                     <- Lean 4 + Mathlib proofs
+  benchmarks/
+    constant_product/
+    stableswap_like/
+```
+
+**Tooling:** Foundry (Solidity tests, fuzz, invariants), Lean 4 with Mathlib, Python (`fractions`, `mpmath`, `sympy`, `numpy`), Halmos or Certora (symbolic verification), optionally Echidna, and a v4 hook template with a salt-mining helper for the address-flag requirement.
+
+---
+
+## 13. Roadmap
+
+**Phase 0: Settle the math (start here)**
+- [ ] Prove Lemma 1 (section 7) and test it empirically in Python
+- [ ] Decide O1 (recommended: Option B), O6 (number formats)
+- [ ] Produce one concrete numeric example of E and Delta*
+- [ ] Re-check proof of part (v); write up fees and piecewise handling (section 6.5)
+
+*Exit criterion: a one-page statement of Lemma 1 plus the theorem with all caveats closed or explicitly listed as assumptions.*
+
+**Phase 1: Off-chain core**
+- [ ] Exact-rational reference evaluator and Bernstein shape checker in Python
+- [ ] Certificate generator for a single polynomial, then piecewise
+- [ ] Constant-product approximation: fit (Chebyshev/Remez), convert to Bernstein, certify, record m, M, E and approximation error
+
+*Exit criterion: a certified benchmark curve with all numbers reproducible from a script.*
+
+**Phase 2: On-chain core**
+- [ ] `BernsteinCert` library: shape and joint checks, fixed-point evaluation
+- [ ] Differential tests: Solidity output vs Python reference on thousands of random inputs
+- [ ] Gas benchmarks by degree and piece count
+
+**Phase 3: Hook**
+- [ ] `CertifiedCurveHook` with initialization checks, exact-in swaps, domain enforcement
+- [ ] Inverse swaps with capped solver and slack check
+- [ ] Liquidity add/remove under normalization
+- [ ] Foundry fuzz and invariant suites (section 11)
+
+**Phase 4: Formal verification**
+- [ ] Lean 4 proofs of shape conditions
+- [ ] Symbolic checker-correctness evidence (Certora or Halmos)
+- [ ] Lean formalization of Lemma 1 and parts (i) and (ii); model swaps as state transitions and prove slack-monotonicity as an invariant for (iii) and (iv)
+
+**Phase 5: Write-up**
+- [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem
+- [ ] Second benchmark (StableSwap-like) and comparison table
+- [ ] Related-work section (section 15) with citations verified
+
+---
+
+## 14. Risks and things that could go wrong
+
+| Risk | Mitigation |
+|---|---|
+| E turns out large relative to m for useful curves, making Delta* impractical | Increase fixed-point precision, lower degree, use more pieces; report honestly in benchmarks |
+| Bernstein sufficient conditions too conservative, needing deep subdivision and high gas | Prefer Option B (pre-subdivided pieces); measure gas vs piece count early |
+| Polynomial approximations of xy = k are poor near the boundary | Bound the domain explicitly, treat boundary behavior as a design choice (O2), report approximation error |
+| Theorem (iii)/(iv) seen as trivial | Frame the novelty around the quantitative link (m, M, E, Delta*), not solvency alone |
+| v4 API changes break the hook | Pin versions; re-read docs at the start of Phase 3 |
+| Lean formalization of integer rounding is time-consuming | Prove real-valued conditions first; formalize integer parts as time allows, clearly stating what is machine-checked and what is argued on paper |
+| Fees invalidate parts of the theorem | Handle in Phase 0; restate (ii) and (v) with fee terms |
+
+---
+
+## 15. Related work to position against (verify details and citations yourself)
+
+- **Formal verification of constant-product AMMs in Lean 4.** Cited in your original draft; find the exact paper/repo and state precisely what it covers (fixed model) vs what SAV adds (arbitrary certified curves, numerical layer, on-chain checker).
+- **Bartoletti, Chiang, Lluch-Lafuente, "A theory of Automated Market Makers in DeFi."** Formal model of AMMs and their properties.
+- **Uniswap v2, v3, v4 documentation and whitepapers.** For fixed-point conventions (v3 uses Q64.96 sqrt prices and `mulDiv`) and hook architecture.
+- **Mathlib Bernstein polynomials.** Starting point for the Lean proofs.
+- **Bernstein/Bezier theory:** variation-diminishing property, de Casteljau algorithm, degree elevation, and subdivision convergence rates (standard CAGD references).
+- **Interval arithmetic / certified numerics** literature for the "certificate" framing.
+- **Known real-world incidents** from rounding and precision errors in AMMs (for motivation). Collect specific, citable post-mortems rather than relying on memory.
+
+---
+
+## 16. Glossary
+
+- **AMM:** automated market maker.
+- **Invariant:** the relation (e.g. xy = k) that pricing is derived from.
+- **Bernstein form:** polynomial written in the Bernstein basis; coefficients control the curve's shape.
+- **Control polygon:** the piecewise-linear path through the Bernstein coefficients.
+- **de Casteljau algorithm:** evaluates and subdivides Bernstein/Bezier polynomials using repeated convex combinations.
+- **Certificate:** the data the hook checks (coefficients, pieces, constants) that evidences the curve's properties.
+- **Slack (sigma):** y - g_hat(x); the pool's excess Y over what the computed curve requires. The hook never lets it decrease.
+- **E:** upper bound on the one-sided evaluation error of g_hat.
+- **m, M:** lower and upper bounds on |g'| over the certified domain.
+- **Delta\* (= E/m):** scale above which the computed curve is provably monotone and quotes faithful.
+- **ulp:** unit in the last place; here, one integer unit of the output asset.
+- **Hook:** Uniswap v4 contract that customizes pool behavior at defined lifecycle points.
+
+---
+
+## 17. Resuming with an AI assistant
+
+Paste this README, then use a prompt like:
+
+> I am continuing the SAV project (README attached). I'm at **Phase 0, Lemma 1**. Please [prove Lemma 1 for degree n with Q0.64 parameter t / write the Python script that empirically checks the E bound / design the Solidity fixed-point de Casteljau routine / formalize part (i) in Lean 4 / draft the paper's related-work section]. State your assumptions, flag anything in the README you think is wrong, and keep the corrections log in section 6.4 intact.
+
+**Good first questions to ask**
+1. "Work through Lemma 1 with a concrete degree-8 example and compute E and Delta*."
+2. "Write the Python exact-rational reference evaluator and a fuzz test that checks 0 <= g_hat - g <= E."
+3. "Design the certificate struct and the on-chain shape checker for Option B."
+4. "Re-derive part (v) carefully and tell me if it holds."
+5. "Extend the theorem to include a proportional fee."
+
+**Progress log** (append here as you go)
+
+| Date | What was done | Next |
+|---|---|---|
+| 2026-11-25 | Scoped to page-one idea; drafted proposal; stated Margin Theorem; wrote this README | Phase 0: prove Lemma 1 |
