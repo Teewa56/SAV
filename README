@@ -40,7 +40,7 @@ Custom AMM hooks let developers write their own pricing functions, but nothing v
 - Multi-asset pools. Notes for later: v4 pools are two-currency, so options are (a) a hub hook holding N-asset reserves and exposing pairwise pools, or (b) composing pools by routing. The tractable case is **separable invariants** (sum of convex monotone phi_i(x_i) = k), which reduce to univariate certificates. General multivariate Bernstein needs (n+1)^d coefficients and is expensive.
 - Non-separable invariants (Curve-style)
 
-## 3. Why this is a contribution
+## 3. Contribution
 
 - Existing work verifies *specific, fixed* AMM models. SAV targets *arbitrary developer-supplied curves* and ships the evidence **with the curve**, checked on-chain.
 - The discovery/verification split (expensive search off-chain, cheap check on-chain) is what makes "proof-carrying" literal.
@@ -134,7 +134,7 @@ So g_hat is strictly decreasing at every scale above Delta*. If E < m, g_hat is 
 - **(iv)** sigma_T >= sigma_0 rearranges to the stated inequality.
 - **(v)** Feasibility of k requires g_hat(x - k) <= g_hat(x) + dy_in. Using g <= g_hat <= g + E and g(x-k) - g(x-k*) >= m(k - k*) for k > k*, any feasible k exceeds k* by at most E/m. Conversely every k <= k* - E/m is feasible, so the maximal k_hat is within E/m of k*. **Re-check this proof carefully before relying on it; it was sketched, not fully worked.**
 
-### 6.4 Corrections made during design (do not regress)
+### 6.4 Corrections made during design
 
 1. **Threshold is E/m, not 2E/m.** 2E/m is for symmetric rounding. Directed (round-up) rounding makes the error one-sided and halves the threshold.
 2. **Round-trip safety does not depend on trade size.** With the slack-monotone check, (iv) holds for *all* sizes. The margin governs the scale at which the curve is monotone and quotes are faithful, i.e. (i), (ii), (v).
@@ -150,7 +150,7 @@ So g_hat is strictly decreasing at every scale above Delta*. If E < m, g_hat is 
 
 ---
 
-## 7. NEXT TASK: Lemma 1 (evaluation error bound)
+## 7. Lemma 1 (evaluation error bound)
 
 E feeds every result above, so settle this first.
 
@@ -387,7 +387,7 @@ sav/
 
 Paste this README, then use a prompt like:
 
-> I am continuing the SAV project (README attached). I'm at **Phase 0, Lemma 1**. Please [prove Lemma 1 for degree n with Q0.64 parameter t / write the Python script that empirically checks the E bound / design the Solidity fixed-point de Casteljau routine / formalize part (i) in Lean 4 / draft the paper's related-work section]. State your assumptions, flag anything in the README you think is wrong, and keep the corrections log in section 6.4 intact.
+> I am continuing the SAV project (README attached). I'm at **Phase _____________**. Please [prove Lemma 1 for degree n with Q0.64 parameter t / write the Python script that empirically checks the E bound / design the Solidity fixed-point de Casteljau routine / formalize part (i) in Lean 4 / draft the paper's related-work section]. State your assumptions, flag anything in the README you think is wrong, and keep the corrections log in section 6.4 intact.
 
 **Good first questions to ask**
 1. "Work through Lemma 1 with a concrete degree-8 example and compute E and Delta*."
