@@ -10,6 +10,7 @@ import {BalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/types/BalanceD
 import {SwapParams} from "@uniswap/v4-core/types/PoolOperation.sol";
 import {BernsteinCert} from "../src/BernsteinCert.sol";
 import {CertifiedCurveHook} from "../src/CertifiedCurveHook.sol";
+import {CertifiedCurveHookFactory} from "../src/CertifiedCurveHookFactory.sol";
 import {SAVSwapRouter} from "../src/SAVSwapRouter.sol";
 
 contract HookTestToken {
@@ -155,6 +156,123 @@ contract CertifiedCurveHookTest is Test {
         assertEq(hook.reserveX(), 90);
     }
 
+    function testPiecewiseSwapCrossesCertifiedJoin() public {
+        BernsteinCert.Piece[] memory pieces = new BernsteinCert.Piece[](2);
+        int256[] memory leftControls = new int256[](2);
+        leftControls[0] = 1000;
+        leftControls[1] = 872;
+        int256[] memory rightControls = new int256[](2);
+        rightControls[0] = 872;
+        rightControls[1] = 680;
+        pieces[0] = BernsteinCert.Piece(0, 256, leftControls);
+        pieces[1] = BernsteinCert.Piece(256, 512, rightControls);
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 1,
+            mDenominator: 2,
+            maxNumerator: 3,
+            maxDenominator: 2,
+            requireConvex: false
+        });
+        bytes memory initCode = _hookInitCode(pieces, bounds, 8, 2);
+        CertifiedCurveHook piecewiseHook = _deployAtHookAddress(initCode);
+        PoolKey memory piecewiseKey = PoolKey({
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            fee: 0,
+            tickSpacing: 60,
+            hooks: IHooks(address(piecewiseHook))
+        });
+        manager.initialize(piecewiseKey, uint160(1 << 96));
+        token0.transfer(address(piecewiseHook), 250);
+        token1.transfer(address(piecewiseHook), 1000);
+        piecewiseHook.seedReserves(250, 1000);
+
+        uint256 slackBefore = 1000 - uint256(piecewiseHook.curveValue(250));
+        router.swap(
+            piecewiseKey,
+            SwapParams({zeroForOne: true, amountSpecified: -20, sqrtPriceLimitX96: 0}),
+            "",
+            address(this),
+            1
+        );
+        uint256 slackAfter = piecewiseHook.reserveY()
+            - uint256(piecewiseHook.curveValue(piecewiseHook.reserveX()));
+        assertGe(slackAfter, slackBefore);
+        assertEq(piecewiseHook.reserveX(), 270);
+    }
+
+    function testFactoryMinesSaltDeploysHookAndForwardsSeeding() public {
+        BernsteinCert.Piece[] memory pieces = new BernsteinCert.Piece[](1);
+        int256[] memory controls = new int256[](2);
+        controls[0] = 1000;
+        controls[1] = 500;
+        pieces[0] = BernsteinCert.Piece(0, 512, controls);
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 1,
+            mDenominator: 2,
+            maxNumerator: 3,
+            maxDenominator: 2,
+            requireConvex: false
+        });
+        CertifiedCurveHookFactory factory = new CertifiedCurveHookFactory();
+        CertifiedCurveHookFactory.DeployParams memory params = CertifiedCurveHookFactory.DeployParams({
+            manager: manager,
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            pieces: pieces,
+            bounds: bounds,
+            parameterBits: 9,
+            guardBits: 2,
+            feeNumerator: 1,
+            feeDenominator: 100
+        });
+        (bytes32 salt, address expected) = factory.findSalt(params, 100_000);
+        CertifiedCurveHook factoryHook = factory.deploy(params, salt);
+        assertEq(address(factoryHook), expected);
+        assertEq(uint256(uint160(address(factoryHook))) & ((1 << 14) - 1), 0x2a88);
+
+        PoolKey memory factoryKey = PoolKey({
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            fee: 0,
+            tickSpacing: 60,
+            hooks: IHooks(address(factoryHook))
+        });
+        manager.initialize(factoryKey, uint160(1 << 96));
+        token0.transfer(address(factoryHook), 100);
+        token1.transfer(address(factoryHook), 1000);
+        factory.seedReservesFor(factoryHook, 100, 1000);
+        assertEq(factoryHook.reserveX(), 100);
+        assertEq(factoryHook.reserveY(), 1000);
+    }
+
+    function testFuzzFourSwapDirectionsPreserveSlack(
+        uint256 rawXIn,
+        uint256 rawYIn,
+        uint256 rawYOut,
+        uint256 rawXOut
+    ) public {
+        uint256 slack = hook.reserveY() - uint256(hook.curveValue(hook.reserveX()));
+
+        uint256 xIn = rawXIn % 128 + 1;
+        router.swap(key, SwapParams(true, -int256(xIn), 0), "", address(this), 1);
+        slack = _assertSlackDoesNotDecrease(slack);
+
+        uint256 yIn = rawYIn % 96 + 1;
+        router.swap(key, SwapParams(false, -int256(yIn), 0), "", address(this), 1);
+        slack = _assertSlackDoesNotDecrease(slack);
+
+        uint256 yOut = rawYOut % 64 + 1;
+        router.swap(key, SwapParams(true, int256(yOut), 0), "", address(this), 256);
+        slack = _assertSlackDoesNotDecrease(slack);
+
+        uint256 maxXOut = hook.reserveX();
+        if (maxXOut > 64) maxXOut = 64;
+        uint256 xOut = rawXOut % maxXOut + 1;
+        router.swap(key, SwapParams(false, int256(xOut), 0), "", address(this), 256);
+        _assertSlackDoesNotDecrease(slack);
+    }
+
     function _deployAtHookAddress(bytes memory initCode) private returns (CertifiedCurveHook deployed) {
         bytes32 initCodeHash = keccak256(initCode);
         bytes32 salt;
@@ -170,5 +288,35 @@ contract CertifiedCurveHookTest is Test {
         }
         require(created == predicted, "CREATE2 deployment failed");
         deployed = CertifiedCurveHook(payable(created));
+    }
+
+    function _hookInitCode(
+        BernsteinCert.Piece[] memory pieces,
+        BernsteinCert.SlopeBounds memory bounds,
+        uint16 parameterBits,
+        uint16 guardBits
+    ) private view returns (bytes memory) {
+        return abi.encodePacked(
+            type(CertifiedCurveHook).creationCode,
+            abi.encode(
+                manager,
+                Currency.wrap(address(token0)),
+                Currency.wrap(address(token1)),
+                pieces,
+                bounds,
+                parameterBits,
+                guardBits,
+                uint256(1),
+                uint256(100)
+            )
+        );
+    }
+
+    function _assertSlackDoesNotDecrease(uint256 slackBefore) private returns (uint256 slackAfter) {
+        uint256 x = hook.reserveX();
+        uint256 y = hook.reserveY();
+        slackAfter = y - uint256(hook.curveValue(x));
+        assertGe(slackAfter, slackBefore);
+        assertLe(x, 512);
     }
 }

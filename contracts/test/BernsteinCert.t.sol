@@ -120,6 +120,56 @@ contract BernsteinCertTest {
         );
     }
 
+    function testFuzzRandomPiecewiseCertificatesAndMonotonicity(
+        uint256 rawDropLeft,
+        uint256 rawDropRight,
+        uint256 rawOffsetA,
+        uint256 rawOffsetB
+    ) external pure {
+        uint256 dropLeft = rawDropLeft % 15 + 2;
+        uint256 dropRight = rawDropRight % 15 + 2;
+        uint256 offsetA = rawOffsetA % 17;
+        uint256 offsetB = rawOffsetB % 17;
+        if (offsetA > offsetB) (offsetA, offsetB) = (offsetB, offsetA);
+
+        int256 joint = 1000 - int256(dropLeft);
+        int256[] memory leftControls = new int256[](2);
+        leftControls[0] = 1000;
+        leftControls[1] = joint;
+        int256[] memory rightControls = new int256[](2);
+        rightControls[0] = joint;
+        rightControls[1] = joint - int256(dropRight);
+        BernsteinCert.Piece[] memory pieces = new BernsteinCert.Piece[](2);
+        pieces[0] = BernsteinCert.Piece(0, 8, leftControls);
+        pieces[1] = BernsteinCert.Piece(8, 16, rightControls);
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 1,
+            mDenominator: 4,
+            maxNumerator: 2,
+            maxDenominator: 1,
+            requireConvex: false
+        });
+
+        require(BernsteinCert.validCurve(pieces, bounds), "valid randomized curve rejected");
+        int256 a = _evaluatePiecewise(pieces, offsetA);
+        int256 b = _evaluatePiecewise(pieces, offsetB);
+        require(a >= b, "piecewise evaluator increased");
+
+        rightControls[0] += 1;
+        pieces[1] = BernsteinCert.Piece(8, 16, rightControls);
+        require(!BernsteinCert.validCurve(pieces, bounds), "randomized unequal joint accepted");
+    }
+
+    function _evaluatePiecewise(BernsteinCert.Piece[] memory pieces, uint256 x)
+        private
+        pure
+        returns (int256)
+    {
+        uint256 pieceIndex = x <= pieces[0].right ? 0 : 1;
+        BernsteinCert.Piece memory piece = pieces[pieceIndex];
+        return BernsteinCert.evaluate(piece.controls, x - piece.left, piece.right - piece.left, 4, 2);
+    }
+
     function testPythonDifferentialVectors() external view {
         string memory json = vm.readFile("contracts/test/bernstein_vectors.json");
         uint256 caseCount = vm.parseJsonUint(json, ".case_count");
