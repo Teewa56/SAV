@@ -1,0 +1,43 @@
+{
+  "target": "two-coin StableSwap invariant; n=2; D=2W; fixed amplification A",
+  "invariant": "A*4*(x+y)+D = A*D*4 + D^3/(4*x*y)",
+  "amplification_A": 100,
+  "degree": 12,
+  "domain": [
+    549755813888,
+    1649267441664
+  ],
+  "width": 1099511627776,
+  "scale_bits": 40,
+  "certificate_valid": true,
+  "coefficients": [
+    1651091861175,
+    1558655491875,
+    1466562276729,
+    1374617251023,
+    1282798171332,
+    1191054933019,
+    1099399085142,
+    1007803503938,
+    916294136270,
+    824862077699,
+    733552988048,
+    642393042368,
+    551564299044
+  ],
+  "m": "68121557493/68719476736",
+  "m_decimal": "0.991299129862454720",
+  "M": "69327276975/68719476736",
+  "M_decimal": "1.00884465755370911",
+  "guard_bits": 8,
+  "parameter_bits": 40,
+  "E_k": "73392401154045/70368744177664",
+  "E_k_decimal": "1.04296874999995737",
+  "Delta_star": "24464133718015/23252158290944",
+  "Delta_star_decimal": "1.05212313678180262",
+  "sampled_max_error_y_ulps": "295.899707573481048265779940551755480977942965509820940697240",
+  "sampled_max_relative_error": "2.703077659230508574020315240524549530186968662185336691791566158381406E-10",
+  "sample_count_intervals": 10000,
+  "fit_method": "degree-n Chebyshev interpolation; coefficients rationalized before Bernstein certification",
+  "approximation_error_status": "sampled only; Bernstein shape certificate is exact"
+}

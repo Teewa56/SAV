@@ -1,0 +1,9 @@
+{
+  "domain": [0, 128],
+  "power_coefficients": ["10000", "-2000", "500"],
+  "slope_bounds": {
+    "m": "125/16",
+    "M": "125/8"
+  },
+  "require_convex": true
+}

@@ -1,0 +1,53 @@
+{
+  "format_version": 1,
+  "coefficient_rounding": "nearest integer, ties to even",
+  "curve_is_defined_by_emitted_integer_coefficients": true,
+  "pieces": [
+    {
+      "domain": [
+        0,
+        128
+      ],
+      "width": 128,
+      "degree": 2,
+      "coefficients": [
+        10000,
+        9000,
+        8500
+      ],
+      "source_power_coefficients": [
+        "10000",
+        "-2000",
+        "500"
+      ],
+      "rounded_control_values": [
+        "10000",
+        "9000",
+        "8500"
+      ],
+      "max_control_rounding_error": "0",
+      "slopes": [
+        "-125/8",
+        "-125/16"
+      ],
+      "second_differences": [
+        500
+      ],
+      "derived_m": "125/16",
+      "derived_M": "125/8",
+      "checks": {
+        "nonincreasing_controls": true,
+        "strictly_negative_control_slopes": true,
+        "convex_controls": true,
+        "convexity_requirement": true,
+        "requested_slope_bounds": true
+      },
+      "valid": true
+    }
+  ],
+  "joint_c0": true,
+  "derived_m": "125/16",
+  "derived_M": "125/8",
+  "errors": [],
+  "valid": true
+}

@@ -1,0 +1,5 @@
+/out/
+/cache/
+/lean/.lake/
+/lean/SAV/*.olean
+/lean/SAV/*.ilean
