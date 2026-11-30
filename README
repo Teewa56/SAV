@@ -334,6 +334,9 @@ The Bernstein shape and slope checks are exact for the emitted integer controls.
 | `contracts/src/SAVFee.sol` | Standalone Solidity fee/net/gross-for-net arithmetic with full-precision multiplication |
 | `contracts/test/SAVFee.t.sol` | Foundry tests for fee rounding, least gross preimage, large uint256 inputs, and section 7.6 quote bounds |
 | `contracts/src/BernsteinCert.sol` | Solidity checks for decreasing controls, exact rational slope bounds, optional convexity, C0 piece joins, and the guard-bit evaluator |
+| `contracts/src/CertifiedCurveHook.sol` | Piecewise certificate-backed custom curve callback; targeted v4 settlement tests cover each swap mode |
+| `contracts/src/SAVSwapRouter.sol` | Minimal unlock router that settles trader input before collecting the hook's input delta |
+| `contracts/test/CertifiedCurveHook.t.sol` | Four PoolManager/router settlement tests covering exact-in and exact-out in both directions; uses CREATE2 salt mining in the test |
 | `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
 | `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
 | `offchain/certgen/certificate.py` | Exact-rational normalized power-to-Bernstein conversion; integer controls; shape, slope, and C0 joint checks |
@@ -342,7 +345,7 @@ The Bernstein shape and slope checks are exact for the emitted integer controls.
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or built:** gas benchmarks; fee arithmetic integrated into swap execution; piecewise curves in the hook; randomized piecewise certificate checks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
+**Not yet measured or completed:** hook fuzz/invariant tests and multi-piece swap tests; gas benchmarks; reusable CREATE2 deployment helper; randomized piecewise certificate checks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
 
 ---
 
@@ -450,14 +453,14 @@ sav/
     certgen/                 exact-rational Bernstein certificate generator
     reference/               fee arithmetic and curve evaluators
   contracts/
-    src/BernsteinCert.sol, CertifiedCurveHook.sol
+    src/BernsteinCert.sol, SAVFee.sol, CertifiedCurveHook.sol, SAVSwapRouter.sol
     test/  script/
   lean/SAV/
   benchmarks/
     constant_product/  stableswap_like/
 ```
 
-Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sympy`), Halmos or Certora, optionally Echidna, a v4 hook template with a salt-mining helper.
+Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sympy`), Halmos or Certora, optionally Echidna. Install v4-core with `forge install Uniswap/v4-core@bea7f6d1c11cd5dc4f0d5151ffa37a1c239feee6 --no-git`; Foundry imports it through the configured remapping. A CREATE2 deployment helper remains to be added.
 
 ---
 
@@ -485,8 +488,9 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [ ] Gas benchmarks by degree, pieces, k
 
 **Phase 3: Hook**
-- [ ] `CertifiedCurveHook`: initialization checks, exact-in, hint-verified inverse swaps, bisection fallback
-- [ ] Liquidity add/remove under normalization
+- [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; four PoolManager/router settlement tests pass
+- [x] Native v4 liquidity add/remove blocked; hook reserves are seeded separately
+- [~] CREATE2 salt mining and PoolManager/router settlement covered by tests; reusable deployment helper and broader cases remain
 - [ ] Foundry fuzz/invariant suites (section 13)
 
 **Phase 4: Formal verification**
@@ -500,7 +504,9 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem v2
 - [ ] Related-work section with verified citations
 
-**Recommended next three actions:** (1) implement the certified-curve hook with initialization checks and fee-aware swap execution; (2) measure gas by degree, piece count, and guard bits; (3) add randomized piecewise certificate and swap-invariant checks.
+**Recommended next three actions:** (1) add randomized piecewise certificate and swap-invariant checks; (2) add multi-piece swap tests and a reusable CREATE2 deployer; (3) measure gas by degree, piece count, and guard bits.
+
+The hook currently requires `SAVSwapRouter` or an equivalent router: it settles trader input, then calls the hook to collect the hook's positive input delta in the same PoolManager unlock. A direct `PoolManager.swap` caller that does not collect this delta will fail unlock settlement. The hook checks that its address's low 14 bits equal `0x2a88`, so deployment needs CREATE2 salt mining. Liquidity changes are disabled. The owner must transfer seed balances to the hook before calling `seedReserves`.
 
 ---
 
@@ -567,4 +573,5 @@ Paste this README and use a prompt like:
 | 2026-11-30 | Generated a degree-12, two-coin StableSwap fit for A=100, D=2W; integer shape certificate passes, sampled relative approximation error 2.704e-10; exact invariant root checked at balance and endpoints | Solidity fee handling; StableSwap parameter sweep |
 | 2026-11-30 | Added standalone `SAVFee.sol` with full-precision fee and gross-for-net arithmetic; 7 Foundry tests pass, including fee-adjusted (ii), (v), (v') unit-slope bounds; Python reference checks pass for 2,500 cases per direction | Lean blend laws; Bernstein Solidity checker |
 | 2026-11-30 | Added `lean/SAV/ConcreteBlend.lean`: machine-checked monotonicity in controls, antitonicity in the parameter, equivalence to Solidity's signed truncation step for ordered controls, and the resulting concrete evaluator antitonicity theorem | Bernstein Solidity checker and Python differential tests |
-| 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | CertifiedCurveHook and gas measurements |
+| 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | Hook implementation and gas measurements |
+| 2026-12-01 | Pinned v4-core and added `CertifiedCurveHook`, `SAVSwapRouter`, and four PoolManager settlement tests; full Foundry suite passes 16 tests | Fuzz/invariants, multi-piece cases, reusable deployment helper |
