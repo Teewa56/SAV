@@ -319,7 +319,25 @@ The second benchmark uses the two-coin StableSwap invariant with fixed D=2W and 
 
 The Bernstein shape and slope checks are exact for the emitted integer controls. The nonlinear-root approximation error is sampled only, not globally bounded. Input, certificate, and report are in `examples/stableswap_d12_{input,certificate,report}.json`.
 
-### 9.4 Scripts and off-chain tools
+### 9.4 Solidity gas microbenchmarks
+
+`contracts/test/BernsteinGas.t.sol` measures the evaluator, certificate checker, and piece lookup with `gasleft()` around an external harness call. The test shapes are linear Bernstein controls on a 512-unit domain, with slope bounds 7.5 to 8.0. Results include harness ABI encoding/decoding and call overhead, but exclude test setup, transaction calldata intrinsic gas, and log costs. Evaluator degrees are 1, 2, 4, 8, and 16; guard bits are 0, 2, 4, 8, 12, and 16. Checker piece counts are 1, 2, 4, and 8. Lookup measures degree 2 at x=511, the last piece.
+
+| Operation | Configuration | Measured gas |
+|---|---|---:|
+| Evaluate | degree 1, k=0 / 8 / 16 | 11,704 / 11,720 / 11,721 |
+| Evaluate | degree 2, k=0 / 8 / 16 | 15,850 / 15,876 / 15,876 |
+| Evaluate | degree 4, k=0 / 8 / 16 | 26,800 / 26,815 / 26,815 |
+| Evaluate | degree 8, k=0 / 8 / 16 | 58,803 / 58,798 / 58,798 |
+| Evaluate | degree 16, k=0 / 8 / 16 | 163,217 / 163,181 / 163,181 |
+| Validate curve | degree 8, 1 / 2 / 4 / 8 pieces | 17,602 / 31,568 / 59,823 / 116,038 |
+| Lookup + evaluate | degree 2, 1 / 2 / 4 / 8 / 16 pieces, k=8 | 16,730 / 17,241 / 18,569 / 21,335 / 26,973 |
+
+Measured with Foundry 1.8.5, Solidity 0.8.26, optimizer runs 200, and via-IR enabled. The evaluator's guard-bit range changes these measurements by less than 0.1%; degree and piece count drive most of the cost. These are library microbenchmarks, not full hook swap gas measurements.
+
+Run or regenerate the measurements with `forge test --match-contract BernsteinGasBenchmark -vvvv`.
+
+### 9.5 Scripts and off-chain tools
 
 | File | What it does |
 |---|---|
@@ -339,14 +357,15 @@ The Bernstein shape and slope checks are exact for the emitted integer controls.
 | `contracts/src/CertifiedCurveHookFactory.sol` | Reusable CREATE2 salt search, hook deployment, and creator-authorized reserve seeding |
 | `contracts/test/CertifiedCurveHook.t.sol` | PoolManager/router settlement checks for all swap modes, factory deployment, a piece-boundary crossing, and a 256-run slack-preservation fuzz test |
 | `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
+| `contracts/test/BernsteinGas.t.sol` | Reproducible evaluator, checker, and piece lookup gas microbenchmarks by degree, piece count, and guard bits |
 | `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
 | `offchain/certgen/certificate.py` | Exact-rational normalized power-to-Bernstein conversion; integer controls; shape, slope, and C0 joint checks |
 | `offchain/certgen/fit_constant_product.py` | Rational degree-n Chebyshev-series fit of 1/u, exact error bound, certificate and benchmark report |
 | `offchain/certgen/fit_stableswap.py` | Fits the two-coin StableSwap positive root, certifies its controls, and reports sampled approximation error |
 
-The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
+The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or completed:** multi-piece swap fuzz/invariant coverage; gas benchmarks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
+**Not yet measured or completed:** full hook swap transaction gas across realistic certificates; multi-piece swap fuzz/invariant coverage; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
 
 ---
 
@@ -486,7 +505,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Standalone Solidity proportional fee arithmetic; Foundry tests cover fee rounding, gross-for-net minimality, and fee-adjusted section 7.6 bounds
 - [x] `BernsteinCert`: shape/joint checks, rational slope validation, and guard-bit evaluator
 - [x] Python differential tests: 1,260 evaluator values plus certificate shape cases; include Solidity truncation = ceil on non-positive blends
-- [ ] Gas benchmarks by degree, pieces, k
+- [~] Evaluator/checker/piece-lookup microbenchmarks by degree, pieces, and k; full hook swap transaction gas remains
 
 **Phase 3: Hook**
 - [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; PoolManager/router tests cover every swap mode
@@ -575,4 +594,5 @@ Paste this README and use a prompt like:
 | 2026-11-30 | Added standalone `SAVFee.sol` with full-precision fee and gross-for-net arithmetic; 7 Foundry tests pass, including fee-adjusted (ii), (v), (v') unit-slope bounds; Python reference checks pass for 2,500 cases per direction | Lean blend laws; Bernstein Solidity checker |
 | 2026-11-30 | Added `lean/SAV/ConcreteBlend.lean`: machine-checked monotonicity in controls, antitonicity in the parameter, equivalence to Solidity's signed truncation step for ordered controls, and the resulting concrete evaluator antitonicity theorem | Bernstein Solidity checker and Python differential tests |
 | 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | Hook implementation and gas measurements |
-| 2026-12-01 | Added randomized two-piece certificate/evaluator checks, a piece-boundary swap, a CREATE2 factory, and a 256-run fuzz sequence across all four swap modes; full Foundry suite passes 20 tests | Multi-piece swap fuzzing and gas measurements |
+| 2026-12-01 | Added randomized two-piece certificate/evaluator checks, a piece-boundary swap, a CREATE2 factory, and a 256-run fuzz sequence across all four swap modes; full Foundry suite passes 20 tests | Multi-piece swap fuzzing and full hook gas measurements |
+| 2026-12-01 | Added 66 Foundry gas samples across degrees 1-16, 1-16 pieces, and guard bits 0-16. Degree-16 evaluation measured about 163.2k gas; degree-8 certificate validation scaled from 17.6k (1 piece) to 116.0k (8 pieces). Full suite passes 23 tests | Full hook swap transaction gas using realistic benchmark certificates |
