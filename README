@@ -355,7 +355,7 @@ Run or regenerate the measurements with `forge test --match-contract BernsteinGa
 | `contracts/src/CertifiedCurveHook.sol` | Piecewise certificate-backed custom curve callback; targeted v4 settlement tests cover each swap mode |
 | `contracts/src/SAVSwapRouter.sol` | Minimal unlock router that settles trader input before collecting the hook's input delta |
 | `contracts/src/CertifiedCurveHookFactory.sol` | Reusable CREATE2 salt search, hook deployment, and creator-authorized reserve seeding |
-| `contracts/test/CertifiedCurveHook.t.sol` | PoolManager/router settlement checks for all swap modes, factory deployment, a piece-boundary crossing, and a 256-run slack-preservation fuzz test |
+| `contracts/test/CertifiedCurveHook.t.sol` | PoolManager/router settlement checks for all swap modes, factory deployment, a piece-boundary crossing, and 256-run single-piece and multi-piece slack fuzz tests |
 | `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
 | `contracts/test/BernsteinGas.t.sol` | Reproducible evaluator, checker, and piece lookup gas microbenchmarks by degree, piece count, and guard bits |
 | `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
@@ -365,7 +365,7 @@ Run or regenerate the measurements with `forge test --match-contract BernsteinGa
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or completed:** full hook swap transaction gas across realistic certificates; multi-piece swap fuzz/invariant coverage; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
+**Not yet measured or completed:** full hook swap transaction gas across realistic certificates; broader multi-piece fuzz and long swap walks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
 
 ---
 
@@ -511,7 +511,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; PoolManager/router tests cover every swap mode
 - [x] Native v4 liquidity add/remove blocked; hook reserves are seeded separately
 - [x] `CertifiedCurveHookFactory`: CREATE2 salt search, deployment, and creator-authorized reserve seeding
-- [~] Foundry fuzz/invariants: 256 randomized four-direction swap sequences preserve slack; randomized piecewise certificate and monotonicity checks pass; broader multi-piece swap fuzzing remains
+- [~] Foundry fuzz/invariants: 256 randomized four-direction sequences preserve slack for both single-piece and two-piece curves across their join; randomized piecewise certificate and monotonicity checks pass; broader curve families and long swap walks remain
 
 **Phase 4: Formal verification**
 - [x] Lean: formalize and machine-check the repeated-layer induction for Lemma M
@@ -596,3 +596,4 @@ Paste this README and use a prompt like:
 | 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | Hook implementation and gas measurements |
 | 2026-12-01 | Added randomized two-piece certificate/evaluator checks, a piece-boundary swap, a CREATE2 factory, and a 256-run fuzz sequence across all four swap modes; full Foundry suite passes 20 tests | Multi-piece swap fuzzing and full hook gas measurements |
 | 2026-12-01 | Added 66 Foundry gas samples across degrees 1-16, 1-16 pieces, and guard bits 0-16. Degree-16 evaluation measured about 163.2k gas; degree-8 certificate validation scaled from 17.6k (1 piece) to 116.0k (8 pieces). Full suite passes 23 tests | Full hook swap transaction gas using realistic benchmark certificates |
+| 2026-12-01 | Added a 256-run piecewise swap sequence crossing the certificate join in both directions; checks slack after exact-input and exact-output trades. Full suite passes 24 tests | Full hook swap transaction gas using realistic benchmark certificates |

@@ -157,36 +157,7 @@ contract CertifiedCurveHookTest is Test {
     }
 
     function testPiecewiseSwapCrossesCertifiedJoin() public {
-        BernsteinCert.Piece[] memory pieces = new BernsteinCert.Piece[](2);
-        int256[] memory leftControls = new int256[](2);
-        leftControls[0] = 1000;
-        leftControls[1] = 872;
-        int256[] memory rightControls = new int256[](2);
-        rightControls[0] = 872;
-        rightControls[1] = 680;
-        pieces[0] = BernsteinCert.Piece(0, 256, leftControls);
-        pieces[1] = BernsteinCert.Piece(256, 512, rightControls);
-        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
-            mNumerator: 1,
-            mDenominator: 2,
-            maxNumerator: 3,
-            maxDenominator: 2,
-            requireConvex: false
-        });
-        bytes memory initCode = _hookInitCode(pieces, bounds, 8, 2);
-        CertifiedCurveHook piecewiseHook = _deployAtHookAddress(initCode);
-        PoolKey memory piecewiseKey = PoolKey({
-            currency0: Currency.wrap(address(token0)),
-            currency1: Currency.wrap(address(token1)),
-            fee: 0,
-            tickSpacing: 60,
-            hooks: IHooks(address(piecewiseHook))
-        });
-        manager.initialize(piecewiseKey, uint160(1 << 96));
-        token0.transfer(address(piecewiseHook), 250);
-        token1.transfer(address(piecewiseHook), 1000);
-        piecewiseHook.seedReserves(250, 1000);
-
+        (CertifiedCurveHook piecewiseHook, PoolKey memory piecewiseKey) = _seedPiecewisePool(250, 1000, 8, 2);
         uint256 slackBefore = 1000 - uint256(piecewiseHook.curveValue(250));
         router.swap(
             piecewiseKey,
@@ -199,6 +170,30 @@ contract CertifiedCurveHookTest is Test {
             - uint256(piecewiseHook.curveValue(piecewiseHook.reserveX()));
         assertGe(slackAfter, slackBefore);
         assertEq(piecewiseHook.reserveX(), 270);
+    }
+
+    function testFuzzPiecewiseSwapSequencePreservesSlackAcrossJoin(uint256 rawAmount) public {
+        uint256 amount = rawAmount % 32 + 16;
+        uint256 initialX = 256 - amount / 2;
+        (CertifiedCurveHook piecewiseHook, PoolKey memory piecewiseKey) =
+            _seedPiecewisePool(initialX, uint256(_piecewiseValue(initialX)) + 100, 8, 4);
+        uint256 slack = piecewiseHook.reserveY() - uint256(piecewiseHook.curveValue(initialX));
+
+        router.swap(piecewiseKey, SwapParams(true, -int256(amount), 0), "", address(this), 1);
+        slack = _assertPiecewiseSlack(piecewiseHook, slack);
+        assertGt(piecewiseHook.reserveX(), 256);
+
+        router.swap(piecewiseKey, SwapParams(false, -int256(amount), 0), "", address(this), 1);
+        slack = _assertPiecewiseSlack(piecewiseHook, slack);
+        assertLt(piecewiseHook.reserveX(), 256);
+
+        router.swap(piecewiseKey, SwapParams(true, int256(amount), 0), "", address(this), amount * 4);
+        slack = _assertPiecewiseSlack(piecewiseHook, slack);
+        assertGt(piecewiseHook.reserveX(), 256);
+
+        uint256 xOut = amount / 2;
+        router.swap(piecewiseKey, SwapParams(false, int256(xOut), 0), "", address(this), amount * 4);
+        _assertPiecewiseSlack(piecewiseHook, slack);
     }
 
     function testFactoryMinesSaltDeploysHookAndForwardsSeeding() public {
@@ -244,6 +239,41 @@ contract CertifiedCurveHookTest is Test {
         factory.seedReservesFor(factoryHook, 100, 1000);
         assertEq(factoryHook.reserveX(), 100);
         assertEq(factoryHook.reserveY(), 1000);
+    }
+
+    function _seedPiecewisePool(uint256 x, uint256 y, uint16 parameterBits, uint16 guardBits)
+        private
+        returns (CertifiedCurveHook piecewiseHook, PoolKey memory piecewiseKey)
+    {
+        BernsteinCert.Piece[] memory pieces = new BernsteinCert.Piece[](2);
+        int256[] memory leftControls = new int256[](2);
+        leftControls[0] = 1000;
+        leftControls[1] = 872;
+        int256[] memory rightControls = new int256[](2);
+        rightControls[0] = 872;
+        rightControls[1] = 680;
+        pieces[0] = BernsteinCert.Piece(0, 256, leftControls);
+        pieces[1] = BernsteinCert.Piece(256, 512, rightControls);
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 1,
+            mDenominator: 2,
+            maxNumerator: 3,
+            maxDenominator: 2,
+            requireConvex: false
+        });
+        bytes memory initCode = _hookInitCode(pieces, bounds, parameterBits, guardBits);
+        piecewiseHook = _deployAtHookAddress(initCode);
+        piecewiseKey = PoolKey({
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            fee: 0,
+            tickSpacing: 60,
+            hooks: IHooks(address(piecewiseHook))
+        });
+        manager.initialize(piecewiseKey, uint160(1 << 96));
+        token0.transfer(address(piecewiseHook), x);
+        token1.transfer(address(piecewiseHook), y);
+        piecewiseHook.seedReserves(x, y);
     }
 
     function testFuzzFourSwapDirectionsPreserveSlack(
@@ -318,5 +348,21 @@ contract CertifiedCurveHookTest is Test {
         slackAfter = y - uint256(hook.curveValue(x));
         assertGe(slackAfter, slackBefore);
         assertLe(x, 512);
+    }
+
+    function _assertPiecewiseSlack(CertifiedCurveHook piecewiseHook, uint256 slackBefore)
+        private
+        returns (uint256 slackAfter)
+    {
+        uint256 x = piecewiseHook.reserveX();
+        uint256 y = piecewiseHook.reserveY();
+        slackAfter = y - uint256(piecewiseHook.curveValue(x));
+        assertGe(slackAfter, slackBefore);
+        assertLe(x, 512);
+    }
+
+    function _piecewiseValue(uint256 x) private pure returns (int256) {
+        if (x <= 256) return int256(1000 - (x * 128 / 256));
+        return int256(872 - ((x - 256) * 192 / 256));
     }
 }
