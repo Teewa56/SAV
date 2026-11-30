@@ -31,6 +31,19 @@ class CertificateTests(unittest.TestCase):
         self.assertEqual(result["derived_m"], "125/16")
         self.assertEqual(result["derived_M"], "125/8")
 
+    def test_convexity_can_be_explicitly_disabled(self) -> None:
+        result = generate_certificate(
+            {
+                "domain": [0, 8],
+                "power_coefficients": ["100", "-4", "-1"],
+                "slope_bounds": {"m": "1/2", "M": "3/4"},
+                "require_convex": False,
+            }
+        )
+        self.assertTrue(result["valid"])
+        self.assertFalse(result["pieces"][0]["checks"]["convex_controls"])
+        self.assertTrue(result["pieces"][0]["checks"]["convexity_requirement"])
+
     def test_piecewise_c0_is_checked_on_emitted_integer_controls(self) -> None:
         result = generate_certificate(
             {

@@ -122,6 +122,15 @@ def make_piece(
         "convexity_requirement": convex or not require_convex,
         "requested_slope_bounds": slope_bounds_valid,
     }
+    valid = all(
+        checks[name]
+        for name in (
+            "nonincreasing_controls",
+            "strictly_negative_control_slopes",
+            "convexity_requirement",
+            "requested_slope_bounds",
+        )
+    )
     return {
         "domain": [left, right],
         "width": width,
@@ -137,7 +146,7 @@ def make_piece(
         "derived_m": rational_text(slope_m) if slope_m is not None else None,
         "derived_M": rational_text(slope_M) if slope_M is not None else None,
         "checks": checks,
-        "valid": all(checks.values()),
+        "valid": valid,
     }
 
 
@@ -197,6 +206,8 @@ def generate_certificate(config: dict[str, Any]) -> dict[str, Any]:
         errors.append("adjacent pieces do not have equal integer endpoint controls")
     for index, piece in enumerate(pieces):
         for check, passed in piece["checks"].items():
+            if check == "convex_controls" and not require_convex:
+                continue
             if not passed:
                 errors.append(f"piece {index}: failed {check}")
 

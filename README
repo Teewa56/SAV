@@ -2,7 +2,7 @@
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
-*Last updated: 30 November 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). A proportional input-fee model and fee-adjusted theorem bounds are specified; standalone Solidity fee arithmetic is implemented and tested against the reference cases. Lean now machine-checks the repeated-layer induction, the concrete blend order laws, and their connection to the Solidity truncation step on ordered controls. The piecewise write-up, Bernstein checker, hook integration and gas measurements remain open.*
+*Last updated: 30 November 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic and the Bernstein checker/evaluator are implemented and tested against the reference models. Lean machine-checks the repeated-layer induction and its connection to the concrete ordered-control blend. The piecewise proof write-up, hook integration and gas measurements remain open.*
 
 ---
 
@@ -333,13 +333,16 @@ The Bernstein shape and slope checks are exact for the emitted integer controls.
 | `offchain/reference/check_fee_bounds.py` | 2,500 deterministic fee-aware checks per direction for a unit-slope line (m = M = 1, E = 1): exact-in, Y-in, exact-out, and slack bounds |
 | `contracts/src/SAVFee.sol` | Standalone Solidity fee/net/gross-for-net arithmetic with full-precision multiplication |
 | `contracts/test/SAVFee.t.sol` | Foundry tests for fee rounding, least gross preimage, large uint256 inputs, and section 7.6 quote bounds |
+| `contracts/src/BernsteinCert.sol` | Solidity checks for decreasing controls, exact rational slope bounds, optional convexity, C0 piece joins, and the guard-bit evaluator |
+| `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
+| `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
 | `offchain/certgen/certificate.py` | Exact-rational normalized power-to-Bernstein conversion; integer controls; shape, slope, and C0 joint checks |
 | `offchain/certgen/fit_constant_product.py` | Rational degree-n Chebyshev-series fit of 1/u, exact error bound, certificate and benchmark report |
 | `offchain/certgen/fit_stableswap.py` | Fits the two-coin StableSwap positive root, certifies its controls, and reports sampled approximation error |
 
-The original numerical scripts remain at the repository root and require Python 3 and numpy. Run the fee checks with `python3 offchain/reference/check_fee_bounds.py` and the standalone Solidity fee tests with `forge test`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
+The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or built:** gas benchmarks; the Bernstein Solidity checker and curve hook; fee arithmetic integrated into swap execution; piecewise curves in the hook; randomized piecewise certificate checks; complete evaluator-specific Lean proofs; StableSwap parameter and domain sweeps.
+**Not yet measured or built:** gas benchmarks; fee arithmetic integrated into swap execution; piecewise curves in the hook; randomized piecewise certificate checks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps.
 
 ---
 
@@ -477,8 +480,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 
 **Phase 2: On-chain core**
 - [x] Standalone Solidity proportional fee arithmetic; Foundry tests cover fee rounding, gross-for-net minimality, and fee-adjusted section 7.6 bounds
-- [ ] `BernsteinCert`: shape/joint checks and guard-bit evaluator
-- [ ] Differential tests vs Python on thousands of inputs (include the truncation = ceil check)
+- [x] `BernsteinCert`: shape/joint checks, rational slope validation, and guard-bit evaluator
+- [x] Python differential tests: 1,260 evaluator values plus certificate shape cases; include Solidity truncation = ceil on non-positive blends
 - [ ] Gas benchmarks by degree, pieces, k
 
 **Phase 3: Hook**
@@ -497,7 +500,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem v2
 - [ ] Related-work section with verified citations
 
-**Recommended next three actions:** (1) build the Bernstein certificate checker and differential-test it against Python; (2) integrate fee arithmetic into swap execution; (3) measure gas and add randomized piecewise-certificate checks.
+**Recommended next three actions:** (1) implement the certified-curve hook with initialization checks and fee-aware swap execution; (2) measure gas by degree, piece count, and guard bits; (3) add randomized piecewise certificate and swap-invariant checks.
 
 ---
 
@@ -564,3 +567,4 @@ Paste this README and use a prompt like:
 | 2026-11-30 | Generated a degree-12, two-coin StableSwap fit for A=100, D=2W; integer shape certificate passes, sampled relative approximation error 2.704e-10; exact invariant root checked at balance and endpoints | Solidity fee handling; StableSwap parameter sweep |
 | 2026-11-30 | Added standalone `SAVFee.sol` with full-precision fee and gross-for-net arithmetic; 7 Foundry tests pass, including fee-adjusted (ii), (v), (v') unit-slope bounds; Python reference checks pass for 2,500 cases per direction | Lean blend laws; Bernstein Solidity checker |
 | 2026-11-30 | Added `lean/SAV/ConcreteBlend.lean`: machine-checked monotonicity in controls, antitonicity in the parameter, equivalence to Solidity's signed truncation step for ordered controls, and the resulting concrete evaluator antitonicity theorem | Bernstein Solidity checker and Python differential tests |
+| 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | CertifiedCurveHook and gas measurements |
