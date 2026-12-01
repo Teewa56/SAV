@@ -2,7 +2,7 @@
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
-*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, the full scaled-integer evaluator error bound, exact slope-interval preservation, and nonnegativity of blended second-difference controls. The classical calculus identities linking those control blends to derivatives and convexity, piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
+*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, the full scaled-integer evaluator error bound, exact slope-interval preservation, nonnegativity of blended second-difference controls, and the degree-scaled dual recurrence for exact derivative controls. The final bridge to classical polynomial calculus, the piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
 
 ---
 
@@ -84,7 +84,7 @@ On [a, b], g(x) = sum_{i=0..n} c_i * C(n,i) * t^i * (1-t)^(n-i).
 
 These are **sufficient, not necessary**. If they fail on a good curve, subdivide (de Casteljau at t = 1/2); the control-polygon gap shrinks quadratically.
 
-**Lean-checked shape steps:** `lean/SAV/ShapeBounds.lean` proves that exact de Casteljau blends preserve a shared interval, converts the hook's rational slope cross-product checks into such an interval after denominator scaling, and shows that adjacent row differences equal blends of the original control differences. It also shows that nonnegative second differences remain nonnegative under exact blending. The classical calculus identities that turn these control facts into polynomial derivative bounds and convexity remain open.
+**Lean-checked shape steps:** `lean/SAV/ShapeBounds.lean` proves that exact de Casteljau blends preserve a shared interval, converts the hook's rational slope cross-product checks into such an interval after denominator scaling, and shows that adjacent row differences equal blends of the original control differences. It also shows that nonnegative second differences remain nonnegative under exact blending. `lean/SAV/DerivativeIdentity.lean` propagates value/derivative pairs through the exact recurrence and proves that after `n+1` levels the derivative numerators equal `-(n+1)Q` times the exact blend of the original adjacent control differences. This machine-checks the algebraic degree-scaled derivative-control recurrence. The remaining step is to connect that recurrence, and the second-difference formula, to the classical derivative and convexity statements for the Bernstein polynomial as a function of its real parameter.
 
 **The certified curve is the one defined by the stored integer coefficients.** Quantization of coefficients is therefore not an error source in the certificate. How well it approximates a target invariant (e.g. xy = k) is a separate question (O7).
 
@@ -545,6 +545,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Lean: show exact de Casteljau blends preserve the rational slope interval checked by the certificate
 - [x] Lean: prove adjacent differences in a de Casteljau row equal exact blends of the original control differences
 - [x] Lean: prove nonnegative second-difference controls remain nonnegative under exact blends
+- [x] Lean: propagate dual value/derivative numerators and prove the degree-scaled adjacent-difference identity
 - [ ] Lean: connect the slope and curvature-control identities to classical polynomial derivative and convexity
 - [ ] Symbolic checker-correctness evidence
 - [ ] Model swaps as state transitions and prove slack-monotonicity for (iii), (iv)
@@ -633,3 +634,4 @@ Paste this README and use a prompt like:
 | 2026-12-01 | Added `lean/SAV/ShapeBounds.lean`: exact de Casteljau blends preserve a common interval, and the hook's rational slope cross-product checks imply scaled derivative-control bounds. `lake build` succeeds | Formalize the Bernstein derivative identity and convexity implication |
 | 2026-12-01 | Added the discrete adjacent-difference identity for exact de Casteljau rows, linking blended control differences to row differences. `lake build` succeeds | Formalize the classical Bernstein derivative identity and second-difference convexity |
 | 2026-12-01 | Added the second-difference control formula and proved exact blends preserve its nonnegativity. `lake build` succeeds | Connect both control identities to the classical derivative and convexity statements |
+| 2026-12-01 | Added `lean/SAV/DerivativeIdentity.lean`: forward-mode dual controls satisfy the exact degree-scaled derivative-control recurrence across repeated de Casteljau layers. `lake build` succeeds | Connect the algebraic derivative recurrence and curvature controls to real polynomial calculus |
