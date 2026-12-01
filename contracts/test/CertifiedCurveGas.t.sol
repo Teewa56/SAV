@@ -203,6 +203,157 @@ contract CertifiedCurveGasBenchmark {
         emit FullSwapGas("exact-out-X", used, uint256(-int256(delta.amount1())), SWAP_AMOUNT, startX);
     }
 
+    function testGasStableSwapDegree12ExactInputX() public {
+        BernsteinCert.Piece[] memory pieces = _stableSwapPieces();
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 68121557493,
+            mDenominator: 68719476736,
+            maxNumerator: 69327276975,
+            maxDenominator: 68719476736,
+            requireConvex: true
+        });
+        (CertifiedCurveHook stableHook, PoolKey memory stableKey) =
+            _deployAdditionalPool(pieces, bounds, W, 1_000_000_000);
+
+        uint256 startX = stableHook.reserveX();
+        uint256 beforeGas = gasleft();
+        BalanceDelta delta = router.swap(
+            stableKey,
+            SwapParams(true, -int256(SWAP_AMOUNT), 0),
+            "",
+            address(this),
+            1
+        );
+        uint256 used = beforeGas - gasleft();
+        _requireDelta(delta.amount0() < 0 && delta.amount1() > 0);
+        emit FullSwapGas("stableswap-d12-exact-in-X", used, SWAP_AMOUNT, uint256(uint128(delta.amount1())), startX);
+    }
+
+    function testGasPiecewiseConstantProductDegree12ExactInputXCrossesJoin() public {
+        BernsteinCert.Piece[] memory pieces = _splitConstantProductPieces();
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds({
+            mNumerator: 1,
+            mDenominator: 3,
+            maxNumerator: 5,
+            maxDenominator: 1,
+            requireConvex: true
+        });
+        uint256 initialX = W - SWAP_AMOUNT / 2;
+        (CertifiedCurveHook piecewiseHook, PoolKey memory piecewiseKey) =
+            _deployAdditionalPool(pieces, bounds, initialX, 1_000_000_000);
+
+        uint256 startX = piecewiseHook.reserveX();
+        uint256 beforeGas = gasleft();
+        BalanceDelta delta = router.swap(
+            piecewiseKey,
+            SwapParams(true, -int256(SWAP_AMOUNT), 0),
+            "",
+            address(this),
+            1
+        );
+        uint256 used = beforeGas - gasleft();
+        _requireDelta(delta.amount0() < 0 && delta.amount1() > 0);
+        require(startX < W && piecewiseHook.reserveX() > W, "swap did not cross piece join");
+        emit FullSwapGas(
+            "constant-product-d12-two-piece-cross-join-exact-in-X",
+            used,
+            SWAP_AMOUNT,
+            uint256(uint128(delta.amount1())),
+            startX
+        );
+    }
+
+    function _deployAdditionalPool(
+        BernsteinCert.Piece[] memory pieces,
+        BernsteinCert.SlopeBounds memory bounds,
+        uint256 initialX,
+        uint256 slack
+    ) private returns (CertifiedCurveHook additionalHook, PoolKey memory additionalKey) {
+        bytes memory initCode = abi.encodePacked(
+            type(CertifiedCurveHook).creationCode,
+            abi.encode(
+                manager,
+                Currency.wrap(address(token0)),
+                Currency.wrap(address(token1)),
+                pieces,
+                bounds,
+                uint16(40),
+                uint16(8),
+                FEE_NUMERATOR,
+                FEE_DENOMINATOR
+            )
+        );
+        additionalHook = _deployAtHookAddress(initCode);
+        additionalKey = PoolKey({
+            currency0: Currency.wrap(address(token0)),
+            currency1: Currency.wrap(address(token1)),
+            fee: 0,
+            tickSpacing: 60,
+            hooks: IHooks(address(additionalHook))
+        });
+        manager.initialize(additionalKey, uint160(1 << 96));
+
+        uint256 initialY = uint256(additionalHook.curveValue(initialX)) + slack;
+        token0.mint(address(additionalHook), initialX);
+        token1.mint(address(additionalHook), initialY);
+        additionalHook.seedReserves(initialX, initialY);
+    }
+
+    function _stableSwapPieces() private pure returns (BernsteinCert.Piece[] memory pieces) {
+        pieces = new BernsteinCert.Piece[](1);
+        int256[] memory controls = new int256[](13);
+        controls[0] = 1651091861175;
+        controls[1] = 1558655491875;
+        controls[2] = 1466562276729;
+        controls[3] = 1374617251023;
+        controls[4] = 1282798171332;
+        controls[5] = 1191054933019;
+        controls[6] = 1099399085142;
+        controls[7] = 1007803503938;
+        controls[8] = 916294136270;
+        controls[9] = 824862077699;
+        controls[10] = 733552988048;
+        controls[11] = 642393042368;
+        controls[12] = 551564299044;
+        pieces[0] = BernsteinCert.Piece(549755813888, 1649267441664, controls);
+    }
+
+    function _splitConstantProductPieces() private pure returns (BernsteinCert.Piece[] memory pieces) {
+        pieces = new BernsteinCert.Piece[](2);
+        int256[] memory left = new int256[](13);
+        left[0] = 2199023128249;
+        left[1] = 2015773090826;
+        left[2] = 1865831196956;
+        left[3] = 1739239363805;
+        left[4] = 1630375366821;
+        left[5] = 1535439133400;
+        left[6] = 1451718321610;
+        left[7] = 1377210122971;
+        left[8] = 1310390256202;
+        left[9] = 1250069534808;
+        left[10] = 1195302216486;
+        left[11] = 1145324542340;
+        left[12] = 1099511651074;
+
+        int256[] memory right = new int256[](13);
+        right[0] = 1099511651074;
+        right[1] = 1053698759808;
+        right[2] = 1012050651423;
+        right[3] = 973942464624;
+        right[4] = 938888235719;
+        right[5] = 906497812809;
+        right[6] = 876452144964;
+        right[7] = 848485131536;
+        right[8] = 822369993980;
+        right[9] = 797913486969;
+        right[10] = 774967399648;
+        right[11] = 753368151084;
+        right[12] = 733007825349;
+
+        pieces[0] = BernsteinCert.Piece(549755813888, 1099511627776, left);
+        pieces[1] = BernsteinCert.Piece(1099511627776, 1649267441664, right);
+    }
+
     function _maxFeasibleXOut(uint256 netY) private view returns (uint256 lo) {
         uint256 hi = hook.reserveX() - 549755813888;
         uint256 threshold = uint256(hook.curveValue(hook.reserveX())) + netY;

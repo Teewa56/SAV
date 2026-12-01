@@ -2,7 +2,7 @@
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
-*Last updated: 30 November 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic and the Bernstein checker/evaluator are implemented and tested against the reference models. Lean machine-checks the repeated-layer induction and its connection to the concrete ordered-control blend. The piecewise proof write-up, hook integration and gas measurements remain open.*
+*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, its connection to the concrete ordered-control blend, and the one-step ceil-division residual bound used toward Lemma 1. The full evaluator error induction, piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
 
 ---
 
@@ -339,7 +339,7 @@ Run or regenerate the measurements with `forge test --match-contract BernsteinGa
 
 ### 9.5 Full v4 hook swap gas (degree 12)
 
-`contracts/test/CertifiedCurveGas.t.sol` measures complete swaps through the pinned v4 `PoolManager`, `SAVSwapRouter`, and `CertifiedCurveHook`, using the degree-12 constant-product certificate from `examples/constant_product_d12_certificate.json`. The test deploys the hook at a valid CREATE2 address, seeds reserves at X = 2^40 with 1,000,000,000 units of Y slack, and executes 100,000,000-unit trades with a 3/1000 input fee. The Y-in hint is computed and verified before the timed call; the fallback path performs bisection.
+`contracts/test/CertifiedCurveGas.t.sol` measures complete swaps through the pinned v4 `PoolManager`, `SAVSwapRouter`, and `CertifiedCurveHook`. The five baseline modes use the degree-12 constant-product certificate from `examples/constant_product_d12_certificate.json`. Additional cases use the degree-12 StableSwap certificate from `examples/stableswap_d12_certificate.json` and a two-piece degree-12 constant-product curve. The two-piece controls come from half-interval de Casteljau subdivision of the constant-product controls, rounded to integer values; the shared midpoint is identical on both sides and the hook validates the resulting certificate. The baseline pools use X = 2^40; the two-piece trade starts 50,000,000 X below the join so its 100,000,000-unit exact-in X swap crosses it. Each pool has 1,000,000,000 units of Y slack and uses a 3/1000 input fee. The Y-in hint is computed and verified before the timed call; the fallback path performs bisection.
 
 `gasleft()` brackets only `router.swap()`. The measurements include router, PoolManager, hook, token settlement, and their call overhead; they exclude setup, transaction calldata intrinsic gas, and the benchmark event emitted after timing. Results are Foundry execution-gas samples, not estimates of a particular chain's total transaction fee.
 
@@ -350,6 +350,8 @@ Run or regenerate the measurements with `forge test --match-contract BernsteinGa
 | Exact-in Y, bisection fallback | 100,000,000 | 99,691,164 X | 6,424,400 |
 | Exact-out Y | 100,310,229 X | 100,000,000 Y | 6,422,218 |
 | Exact-out X | 100,309,821 Y | 100,000,000 X | 698,393 |
+| StableSwap degree-12 exact-in X | 100,000,000 X | 99,699,955 Y | 694,275 |
+| Two-piece constant-product degree-12 exact-in X, crosses join | 100,000,000 X | 99,699,825 Y | 725,992 |
 
 For these inputs, supplying a verified Y-in hint reduces exact-in gas from about 6.42M to 839k while producing the same output. Exact-out Y also takes the bisection path; exact-out X uses the direct curve-value difference. Reproduce with `forge test --match-contract CertifiedCurveGasBenchmark -vvvv`.
 
@@ -374,7 +376,8 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 | `contracts/test/CertifiedCurveHook.t.sol` | PoolManager/router settlement checks for all swap modes, factory deployment, a piece-boundary crossing, and 256-run single-piece and multi-piece slack fuzz tests |
 | `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
 | `contracts/test/BernsteinGas.t.sol` | Reproducible evaluator, checker, and piece lookup gas microbenchmarks by degree, piece count, and guard bits |
-| `contracts/test/CertifiedCurveGas.t.sol` | Full pinned-v4 PoolManager/router/hook swap gas measurements on the degree-12 constant-product certificate |
+| `contracts/test/CertifiedCurveGas.t.sol` | Full pinned-v4 PoolManager/router/hook swap gas measurements for constant-product, StableSwap, and a two-piece degree-12 certificate |
+| `lean/SAV/BlendError.lean` | Machine-checked residual bound for one upward-rounded integer division in the de Casteljau evaluator |
 | `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
 | `offchain/certgen/certificate.py` | Exact-rational normalized power-to-Bernstein conversion; integer controls; shape, slope, and C0 joint checks |
 | `offchain/certgen/fit_constant_product.py` | Rational degree-n Chebyshev-series fit of 1/u, exact error bound, certificate and benchmark report |
@@ -382,7 +385,7 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run library gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, and run full-swap gas benchmarks with `forge test --match-contract CertifiedCurveGasBenchmark -vvvv`. Regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or completed:** broader multi-piece fuzz and long swap walks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps; full-swap gas across additional curve families and multi-piece certificates.
+**Not yet measured or completed:** broader multi-piece fuzz and long swap walks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps; additional full-swap modes and parameter sweeps for StableSwap and multi-piece certificates.
 
 ---
 
@@ -522,7 +525,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Standalone Solidity proportional fee arithmetic; Foundry tests cover fee rounding, gross-for-net minimality, and fee-adjusted section 7.6 bounds
 - [x] `BernsteinCert`: shape/joint checks, rational slope validation, and guard-bit evaluator
 - [x] Python differential tests: 1,260 evaluator values plus certificate shape cases; include Solidity truncation = ceil on non-positive blends
-- [x] Evaluator/checker/piece-lookup microbenchmarks by degree, pieces, and k; full hook swap gas measured in five modes on a degree-12 certificate
+- [x] Evaluator/checker/piece-lookup microbenchmarks by degree, pieces, and k; full hook swap gas measured in five modes on a degree-12 certificate, plus StableSwap and a two-piece join-crossing case
 
 **Phase 3: Hook**
 - [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; PoolManager/router tests cover every swap mode
@@ -533,7 +536,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 **Phase 4: Formal verification**
 - [x] Lean: formalize and machine-check the repeated-layer induction for Lemma M
 - [x] Prove the two single-blend order laws and connect the ordered-control blend to Solidity's truncation-toward-zero recurrence
-- [ ] Lean: shape conditions, then Lemma 1
+- [x] Lean: prove the one-step ceil-division residual bound used in Lemma 1
+- [ ] Lean: prove the full evaluator error bound and shape-condition implications
 - [ ] Symbolic checker-correctness evidence
 - [ ] Model swaps as state transitions and prove slack-monotonicity for (iii), (iv)
 
@@ -615,3 +619,5 @@ Paste this README and use a prompt like:
 | 2026-12-01 | Added 66 Foundry gas samples across degrees 1-16, 1-16 pieces, and guard bits 0-16. Degree-16 evaluation measured about 163.2k gas; degree-8 certificate validation scaled from 17.6k (1 piece) to 116.0k (8 pieces). Full suite passes 23 tests | Full hook swap transaction gas using realistic benchmark certificates |
 | 2026-12-01 | Added a 256-run piecewise swap sequence crossing the certificate join in both directions; checks slack after exact-input and exact-output trades. Full suite passes 24 tests | Full hook swap transaction gas using realistic benchmark certificates |
 | 2026-12-01 | Added five full v4 PoolManager/router/hook gas measurements on the degree-12 constant-product certificate; full Foundry suite passes 29 tests. Verified Y-in hint: 838.6k gas; bisection fallback: 6.424M; other modes: 698.4k–6.422M | Measure broader curve families and multi-piece swap gas; continue Lean formalization |
+| 2026-12-01 | Added full-swap gas cases for the degree-12 StableSwap curve (694,275 gas) and a two-piece degree-12 constant-product curve crossing its join (725,992 gas). Full suite passes 31 tests | Benchmark more directions and parameter points; continue Lean formalization |
+| 2026-12-01 | Added `lean/SAV/BlendError.lean` with a machine-checked bound `0 ≤ Q·ceilDiv(n,Q) − n < Q` for Q > 0, establishing the per-layer rounding residual used in Lemma 1. `lake build` succeeds | Prove the full evaluator error induction; formalize shape-condition implications |

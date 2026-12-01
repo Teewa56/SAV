@@ -5,4 +5,4 @@ package «sav» where
 
 @[default_target]
 lean_lib SAV where
-  roots := #[`SAV.LemmaM, `SAV.ConcreteBlend]
+  roots := #[`SAV.LemmaM, `SAV.ConcreteBlend, `SAV.BlendError]
