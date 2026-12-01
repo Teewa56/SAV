@@ -24,6 +24,12 @@ def adjacentDrops : List Int → List Int
   | a :: b :: rest => (a - b) :: adjacentDrops (b :: rest)
   | _ => []
 
+def secondDifferences (controls : List Int) : List Int :=
+  adjacentDrops (adjacentDrops controls)
+
+theorem secondDifference_control_formula {a b c : Int} :
+    (a - b) - (b - c) = a - 2 * b + c := by omega
+
 theorem weighted_difference_identity {Q t a b c : Int} :
     weighted Q t a b - weighted Q t b c = weighted Q t (a - b) (b - c) := by
   simp [weighted, Int.mul_sub, Int.mul_comm] <;> omega
@@ -55,6 +61,133 @@ theorem adjacentDrops_exactLayers {Q t : Int} (n : Nat) (values : List Int) :
   | succ n ih =>
       simp only [exactLayers]
       rw [adjacentDrops_exactLayer, ih]
+
+theorem adjacentDrops_length :
+    ∀ values : List Int, (adjacentDrops values).length = values.length - 1 := by
+  intro values
+  induction values with
+  | nil => simp [adjacentDrops]
+  | cons a values ih =>
+      cases values with
+      | nil => simp [adjacentDrops]
+      | cons b rest =>
+          simp only [adjacentDrops, List.length_cons]
+          rw [ih]
+          have htail : (b :: rest).length - 1 = rest.length := by simp
+          rw [htail]
+          omega
+
+theorem exactLayer_length (Q t : Int) :
+    ∀ values : List Int, (exactLayer Q t values).length = values.length - 1 := by
+  intro values
+  induction values with
+  | nil => simp [exactLayer]
+  | cons a values ih =>
+      cases values with
+      | nil => simp [exactLayer]
+      | cons b rest =>
+          simp only [exactLayer, List.length_cons]
+          rw [ih]
+          have htail : (b :: rest).length - 1 = rest.length := by simp
+          rw [htail]
+          omega
+
+theorem exactLayers_length (Q t : Int) :
+    ∀ n (values : List Int), n ≤ values.length →
+      (exactLayers Q t n values).length = values.length - n := by
+  intro n
+  induction n with
+  | zero => intro values _; simp [exactLayers]
+  | succ n ih =>
+      intro values hn
+      have hPrevious := ih values (by omega)
+      simp only [exactLayers]
+      rw [exactLayer_length Q t (exactLayers Q t n values)]
+      rw [hPrevious]
+      omega
+
+theorem exactLayer_nonneg {Q t : Int} (ht : 0 ≤ t) (htQ : t ≤ Q)
+    (values : List Int) (hvalues : ∀ x ∈ values, 0 ≤ x) :
+    ∀ x ∈ exactLayer Q t values, 0 ≤ x := by
+  have hleft : 0 ≤ Q - t := by omega
+  induction values with
+  | nil => simp [exactLayer]
+  | cons a values ih =>
+      cases values with
+      | nil => simp [exactLayer]
+      | cons b rest =>
+          intro x hx
+          simp only [exactLayer, List.mem_cons] at hx
+          rcases hx with hx | hx
+          · subst x
+            unfold weighted
+            exact Int.add_nonneg
+              (Int.mul_nonneg hleft (hvalues a (by simp)))
+              (Int.mul_nonneg ht (hvalues b (by simp)))
+          · apply ih
+            · intro z hz
+              exact hvalues z (by simp [hz])
+            · exact hx
+
+theorem exactLayers_nonneg {Q t : Int} (ht : 0 ≤ t) (htQ : t ≤ Q) :
+    ∀ n values, (∀ x ∈ values, 0 ≤ x) →
+      ∀ x ∈ exactLayers Q t n values, 0 ≤ x := by
+  intro n
+  induction n with
+  | zero => intro values hvalues x hx; simpa [exactLayers] using hvalues x hx
+  | succ n ih =>
+      intro values hvalues x hx
+      have hPrevious : ∀ y ∈ exactLayers Q t n values, 0 ≤ y := ih values hvalues
+      exact exactLayer_nonneg ht htQ (exactLayers Q t n values) hPrevious x hx
+
+theorem exact_curvature_controls_nonneg {Q t : Int}
+    (ht : 0 ≤ t) (htQ : t ≤ Q) (n : Nat) (controls : List Int)
+    (hConvex : ∀ c ∈ secondDifferences controls, 0 ≤ c) :
+    ∀ c ∈ exactLayers Q t n (secondDifferences controls), 0 ≤ c :=
+  exactLayers_nonneg ht htQ n (secondDifferences controls) hConvex
+
+theorem deCasteljau_row_pair_difference {Q t : Int} (n : Nat)
+    (controls : List Int) (hlen : controls.length = n + 2) :
+    ∃ a b d,
+      exactLayers Q t n controls = [a, b] ∧
+      exactLayers Q t n (adjacentDrops controls) = [d] ∧
+      d = a - b := by
+  have hrowLength : (exactLayers Q t n controls).length = 2 := by
+    have h := exactLayers_length Q t n controls (by rw [hlen]; omega)
+    rw [hlen] at h
+    have hn : n + 2 - n = 2 := by omega
+    rw [hn] at h
+    exact h
+  have hdropLength : (adjacentDrops controls).length = n + 1 := by
+    rw [adjacentDrops_length, hlen]
+    omega
+  have hderivativeLength :
+      (exactLayers Q t n (adjacentDrops controls)).length = 1 := by
+    have h := exactLayers_length Q t n (adjacentDrops controls) (by rw [hdropLength]; omega)
+    rw [hdropLength] at h
+    have hn : n + 1 - n = 1 := by omega
+    rw [hn] at h
+    exact h
+  have hAdjacent := adjacentDrops_exactLayers (Q := Q) (t := t) n controls
+  cases hrow : exactLayers Q t n controls with
+  | nil => simp [hrow] at hrowLength
+  | cons a tail =>
+      cases tail with
+      | nil => simp [hrow] at hrowLength
+      | cons b tail =>
+          cases tail with
+          | nil =>
+              cases hdrops : exactLayers Q t n (adjacentDrops controls) with
+              | nil => simp [hdrops] at hderivativeLength
+              | cons d rest =>
+                  cases rest with
+                  | nil =>
+                      have hEq : [a - b] = [d] := by
+                        simpa [hrow, hdrops, adjacentDrops] using hAdjacent
+                      have hd : d = a - b := by simpa using hEq.symm
+                      exact ⟨a, b, d, rfl, rfl, hd⟩
+                  | cons d' rest' => simp [hdrops] at hderivativeLength
+          | cons b' tail' => simp [hrow] at hrowLength
 
 def inScaledRange (L U S value : Int) : Prop :=
   S * L ≤ value ∧ value ≤ S * U
@@ -126,35 +259,6 @@ theorem exactLayers_preserves_range {Q t L U : Int}
           inScaledRange L U (layerScale Q n) z := ih values hvalues
       simpa [exactLayers, layerScale] using
         exactLayer_preserves_range ht htQ (exactLayers Q t n values) hPrevious x hx
-
-theorem exactLayer_length (Q t : Int) :
-    ∀ values : List Int, (exactLayer Q t values).length = values.length - 1 := by
-  intro values
-  induction values with
-  | nil => simp [exactLayer]
-  | cons a values ih =>
-      cases values with
-      | nil => simp [exactLayer]
-      | cons b rest =>
-          simp only [exactLayer, List.length_cons]
-          rw [ih]
-          have htail : (b :: rest).length - 1 = rest.length := by simp
-          rw [htail]
-          omega
-
-theorem exactLayers_length (Q t : Int) :
-    ∀ n (values : List Int), n ≤ values.length →
-      (exactLayers Q t n values).length = values.length - n := by
-  intro n
-  induction n with
-  | zero => intro values _; simp [exactLayers]
-  | succ n ih =>
-      intro values hn
-      have hPrevious := ih values (by omega)
-      simp only [exactLayers]
-      rw [exactLayer_length Q t (exactLayers Q t n values)]
-      rw [hPrevious]
-      omega
 
 theorem exact_deCasteljau_interval {Q t L U : Int}
     (ht : 0 ≤ t) (htQ : t ≤ Q)
