@@ -2,33 +2,9 @@
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
-*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, the full scaled-integer evaluator error bound, exact slope-interval preservation, nonnegativity of blended second-difference controls, and the degree-scaled dual recurrence for exact derivative controls. The final bridge to classical polynomial calculus, the piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
-
 ---
 
-## 0. How to use this README
-
-This is the single source of truth for resuming the project.
-
-| Section | Contents |
-|---|---|
-| 1-3 | What the project is, scope, why it is a contribution |
-| 4-6 | Mathematical setup, the evaluation algorithm, hook swap rules |
-| 7 | **Theorem v2**: Lemma 1, Lemma M, parts (i) to (v'), with proofs |
-| 8 | Corrections log (read this before trusting older notes) |
-| 9 | Empirical results and the experiment scripts |
-| 10 | Design decisions (decided / open) |
-| 11-14 | Uniswap v4 notes, deliverables, verification plan, repo layout |
-| 15 | Roadmap with checkboxes (**start here to continue**) |
-| 16-19 | Risks, related work, glossary, resume prompt + progress log |
-
-**Status legend used below:** *Proved* = full argument on paper. *Sketched* = argument given, needs a careful write-up. *Tested* = checked numerically only. *Unverified* = not yet checked.
-
-**If you only have five minutes:** read sections 7, 8 and 15.
-
----
-
-## 1. One-paragraph summary
+## 1. Summary
 
 Custom AMM hooks let developers write their own pricing functions, but nothing verifies those functions are mathematically safe. SAV asks: *can a Uniswap v4 hook enforce verifiable mathematical properties of a developer-supplied pricing curve?* The curve is a polynomial (or piecewise polynomial) in **Bernstein form**. Its coefficients give cheap, sufficient, on-chain-checkable conditions for **monotonicity, convexity and bounded derivatives**. The developer finds a certificate off-chain; the hook only **verifies** it at initialization, then restricts swaps to the certified domain and applies a post-swap slack check. A **Margin Theorem** links the real-valued certificate to what the fixed-point Solidity code actually does, with explicit constants (m, M, E).
 
@@ -47,16 +23,14 @@ Custom AMM hooks let developers write their own pricing functions, but nothing v
 **Out of scope (future work)**
 - Multi-asset pools. v4 pools are two-currency, so options are (a) a hub hook holding N-asset reserves and exposing pairwise pools, or (b) routing across pools. The tractable case is **separable invariants** (sum of convex monotone phi_i(x_i) = k), which reduce to univariate certificates. General multivariate Bernstein needs (n+1)^d coefficients.
 - Non-separable invariants (Curve-style)
-- "Verify any AMM" as a general framework. Constant-product has already been verified in Lean 4, so a generic claim is hard to defend as novel. The **certificate primitive** is the defensible contribution.
+- "Verify any AMM" as a general framework.
 
-## 3. Why this is a contribution
+## 3. Contribution
 
 - Prior work verifies *specific, fixed* AMM models. SAV targets *arbitrary developer-supplied curves* and ships the evidence **with the curve**, checked on-chain.
 - Discovery off-chain / verification on-chain makes "proof-carrying" literal. This extends to swaps: a trader can supply the inverse-swap answer as a hint and the hook verifies it with two curve evaluations.
 - The numerical layer turns "certified in the reals" into quantitative statements about the integer implementation: error bound E, dust scale Delta* = E/m, swap fidelity within about E of the ideal.
-- **Lemma M** (section 7.2): directed-rounded de Casteljau is monotone for any non-increasing coefficients, with no extra conditions. It is simple and probably folklore in numerical analysis; **search the literature before claiming it as new**. Its value here is that it makes the swap safety proofs unconditional and ties them to the very condition the certificate already checks.
-
-**Honest framing:** solvency (iii) and no-profitable-cycles (iv) follow mainly from the slack check plus one-sided rounding. Position the paper around the *quantitative link* (m, M, E, Delta*, fidelity) and the certificate architecture, not around solvency alone.
+- **Lemma M** (section 7.2): directed-rounded de Casteljau is monotone for any non-increasing coefficients, with no extra conditions. Its value here is that it makes the swap safety proofs unconditional and ties them to the very condition the certificate already checks.
 
 ---
 
@@ -138,7 +112,7 @@ A buggy or malicious solver can only cause a **revert**, never a loss, because t
 
 ---
 
-## 7. Theorem v2
+## 7. Theorem
 
 ### 7.0 Parameters
 
@@ -258,7 +232,7 @@ The fee terms in the inverse bounds use the actual integer fee amount, including
 
 ---
 
-## 8. Corrections log (do not regress)
+## 8. Corrections log
 
 1. **Threshold is E/m, not 2E/m.** The 2E/m figure assumes symmetric rounding; directed (round-up) rounding gives one-sided error.
 2. **Round-trip safety does not depend on trade size.** (iv) holds for all sizes. The margin governs the scale of monotone behavior and quote fidelity. Minimum size floor(E/m) + 1 is a dust-quality guard, not a solvency guard.
@@ -417,7 +391,7 @@ The original numerical scripts remain at the repository root and require Python 
 
 | ID | Question | Notes |
 |---|---|---|
-| O1 | Certificate shape | **Option A:** one polynomial plus subdivision certificate (hook verifies exact dyadic subdivision on-chain). **Option B:** curve stored directly as piecewise polynomial; certificate is per-piece shape conditions plus joint equality. **Recommended for the MVP: B** (no on-chain subdivision verification; joints exact by 7.4). |
+| O1 | Certificate shape | **Option A:** one polynomial plus subdivision certificate (hook verifies exact dyadic subdivision on-chain). **Option B:** curve stored directly as piecewise polynomial; certificate is per-piece shape conditions plus joint equality. *(no on-chain subdivision verification; joints exact by 7.4). |
 | O2 | Boundary policy | Revert, clamp or fee spike near the edge of [a, b] |
 | O4 | Piece lookup | Binary search over breakpoints; bound its gas; per-piece E |
 | O6 | Number formats | Mostly resolved by D6/D7 and the int256 budget; confirm coefficient magnitude limits per token decimals |
@@ -431,8 +405,6 @@ The original numerical scripts remain at the repository root and require Python 
 ---
 
 ## 11. Uniswap v4 hook notes
-
-**Verify all of this against the current v4 docs and core repo before coding; the API evolves.**
 
 - v4 pools are two-currency pools in the singleton `PoolManager`. A custom-curve hook takes over swap pricing with custom accounting.
 - Entry points: `beforeInitialize` (validate and store the certificate), `beforeSwap` (compute and return the delta), and the `beforeSwap` return-delta permission so the hook's amounts override the pool's.
@@ -490,7 +462,7 @@ sav/
   README
   docs/
     spec.md                  certificate format, evaluator, swap rules
-    margin-theorem.md        theorem v2, proofs, corrections log
+    margin-theorem.md        theorem, proofs, corrections log
     decisions.md             section 10 as a living log
     paper/
   experiments/               existing numerical scripts (currently at repo root)
@@ -551,7 +523,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [ ] Model swaps as state transitions and prove slack-monotonicity for (iii), (iv)
 
 **Phase 5: Write-up**
-- [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem v2
+- [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem
 - [ ] Related-work section with verified citations
 
 **Recommended next three actions:** (1) fuzz multi-piece swaps across both sides of piece boundaries; (2) measure gas by degree, piece count, and guard bits; (3) extend swap invariant checks to higher-degree benchmark certificates.
@@ -576,7 +548,7 @@ The hook currently requires `SAVSwapRouter` or an equivalent router: it settles 
 
 ## 17. Related work to position against (verify details and citations yourself)
 
-- **Formal verification of constant-product AMMs in Lean 4** (cited in your original draft): find the exact paper/repo; state what it covers (fixed model) vs what SAV adds (arbitrary certified curves, numerical layer, on-chain checker).
+- **Formal verification of constant-product AMMs in Lean 4** .
 - **Bartoletti, Chiang, Lluch-Lafuente, "A theory of Automated Market Makers in DeFi."**
 - **Uniswap v2/v3/v4 documentation and whitepapers** (v3 fixed-point conventions: Q64.96 and `mulDiv`; hook architecture).
 - **Mathlib Bernstein polynomials** (starting point for Lean).
@@ -614,8 +586,8 @@ Paste this README and use a prompt like:
 
 | Date | What was done | Next |
 |---|---|---|
-| 2026-11-25 | Scoped to page-one idea; proposal; Margin Theorem first statement; README v1 | Lemma 1 |
-| 2026-11-30 | Lemma 1 proved and tested; Lemma M proved and adversarially tested; (v), (v') corrected and tested; guard bits (D6) tested; README v2 | Fees, certificate generator, Lean for Lemma M |
+| 2026-11-25 | Scoped to page-one idea; proposal; Margin Theorem first statement; README | Lemma 1 |
+| 2026-11-30 | Lemma 1 proved and tested; Lemma M proved and adversarially tested; (v), (v') corrected and tested; guard bits (D6) tested; README | Fees, certificate generator, Lean for Lemma M |
 | 2026-11-30 | Installed Lean 4.36.0; machine-checked the repeated-layer induction for Lemma M in `lean/SAV/LemmaM.lean` | Prove the blend laws for the concrete integer evaluator |
 | 2026-11-30 | Chose proportional input fees with floor-rounded fee retained in reserves; restated (ii), (iii), (v), (v') and completed the fee-free (v') proof | Certificate generator; fee implementation and fee-specific differential checks |
 | 2026-11-30 | Added fee arithmetic and exact evaluator references; fee-bound checks pass in 2,500 trials per swap direction. Added the exact-rational single/piecewise certificate generator; 8 generator checks pass and the sample certificate is emitted | Fit and certify a higher-degree constant-product approximation |
