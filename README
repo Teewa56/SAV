@@ -2,7 +2,7 @@
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
-*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, its connection to the concrete ordered-control blend, and the one-step ceil-division residual bound used toward Lemma 1. The full evaluator error induction, piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
+*Last updated: 1 December 2026. Status: core mathematics settled on paper and tested numerically (Lemma 1, Lemma M, Margin Theorem v2). Standalone Solidity fee arithmetic, the Bernstein checker/evaluator, and the v4 hook are implemented and tested against reference models and swap cases. Lean machine-checks the repeated-layer induction, its connection to the concrete ordered-control blend, and the full scaled-integer evaluator error bound with its closed-form rounding term. Shape-condition implications, the piecewise proof write-up, and broader curve/parameter gas measurements remain open.*
 
 ---
 
@@ -157,6 +157,8 @@ For every grid point x: **0 <= e(x) <= E_k** (plus M * eps_t if t is rounded dow
 3. The final ceilDiv by 2^k works on multiples of 2^-k, so it adds at most 1 - 2^-k.
 4. If W = 2^s and p >= s, then tau = t exactly and there is no parameter error. Otherwise t is rounded down, x_eff <= x with x - x_eff < W/2^p, and since g is decreasing with |g'| <= M, g(x_eff) - g(x) is in [0, M * eps_t]. Also nonnegative, so e >= 0 survives. ∎
 
+**Lean check:** `lean/SAV/BlendError.lean` proves a scaled-integer version of the full induction for degree `n`: with `Q = 2^p`, guard divisor `G = 2^k`, and `n+1` internal integer controls, the final rounded value has error numerator between 0 and `Q^n (G - 1) + n (Q - 1) Q^(n-1)`. Dividing by `Q^n G` gives `1 - 2^-k + n(1 - 2^-p)2^-k`, exactly `E_k`. The file also proves that the recurrence is the clamped Bernstein blend for `0 <= t <= Q`; `ConcreteBlend.lean` connects that blend to Solidity's truncating division for ordered controls.
+
 ### 7.2 Lemma M (monotonicity of the computed curve) — *Proved*
 
 If c_0 >= c_1 >= ... >= c_n and T is non-decreasing in x, then **g_hat is non-increasing on the whole grid**, for any k and any p. No condition relating E and m is needed. It holds for ceil, floor and round-to-nearest.
@@ -173,7 +175,7 @@ Step: the pre-rounding value is u_i = (1 - tau) w_i + tau w_{i+1}, tau = T_p/2^p
 
 At level n, g_hat(T) = ceilDiv(w_0^n(T), 2^k) is non-increasing. ∎
 
-**Lean status:** `lean/SAV/LemmaM.lean` machine-checks the repeated-layer induction. `lean/SAV/ConcreteBlend.lean` proves monotonicity in both control values and antitonicity in the parameter for the upward-rounded blend, proves that this blend equals the Solidity truncation-toward-zero step when controls are ordered, and connects the recurrence to the abstract induction. Thus evaluator antitonicity is machine-checked for ordered, initially parameter-antitone control families, with parameters in `[0, Q]`. The positivity fact `P > 0` still needs to be an explicit hypothesis wherever strict positivity is used; `0 ≤ T ≤ P` only implies `0 ≤ P`.
+**Lean status:** `lean/SAV/LemmaM.lean` machine-checks the repeated-layer induction. `lean/SAV/ConcreteBlend.lean` proves monotonicity in both control values and antitonicity in the parameter for the upward-rounded blend, proves that this blend equals the Solidity truncation-toward-zero step when controls are ordered, and connects the recurrence to the abstract induction. `lean/SAV/BlendError.lean` machine-checks the full degree-by-degree evaluation error induction and its closed-form rounding bound in scaled integers. Evaluator antitonicity is machine-checked for ordered, initially parameter-antitone control families, with parameters in `[0, Q]`. The positivity fact `P > 0` still needs to be an explicit hypothesis wherever strict positivity is used; `0 ≤ T ≤ P` only implies `0 ≤ P`.
 
 Build this formalization with `cd lean && lake build` (Lean 4.36.0; no Mathlib dependency).
 
@@ -377,7 +379,7 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 | `contracts/test/BernsteinCert.t.sol` | Foundry shape/joint tests and differential tests against Python-generated reference vectors |
 | `contracts/test/BernsteinGas.t.sol` | Reproducible evaluator, checker, and piece lookup gas microbenchmarks by degree, piece count, and guard bits |
 | `contracts/test/CertifiedCurveGas.t.sol` | Full pinned-v4 PoolManager/router/hook swap gas measurements for constant-product, StableSwap, and a two-piece degree-12 certificate |
-| `lean/SAV/BlendError.lean` | Machine-checked residual bound for one upward-rounded integer division in the de Casteljau evaluator |
+| `lean/SAV/BlendError.lean` | Machine-checked full de Casteljau evaluator error induction, closed-form bound, and one-step upward-division residual |
 | `offchain/certgen/check_solidity_differential.py` | Generates reproducible evaluator and certificate-checker vectors, then runs the Foundry suite |
 | `offchain/certgen/certificate.py` | Exact-rational normalized power-to-Bernstein conversion; integer controls; shape, slope, and C0 joint checks |
 | `offchain/certgen/fit_constant_product.py` | Rational degree-n Chebyshev-series fit of 1/u, exact error bound, certificate and benchmark report |
@@ -385,7 +387,7 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run library gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, and run full-swap gas benchmarks with `forge test --match-contract CertifiedCurveGasBenchmark -vvvv`. Regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or completed:** broader multi-piece fuzz and long swap walks; Lean proofs of shape conditions and Lemma 1; StableSwap parameter and domain sweeps; additional full-swap modes and parameter sweeps for StableSwap and multi-piece certificates.
+**Not yet measured or completed:** broader multi-piece fuzz and long swap walks; Lean proofs of shape-condition implications; StableSwap parameter and domain sweeps; additional full-swap modes and parameter sweeps for StableSwap and multi-piece certificates.
 
 ---
 
@@ -536,8 +538,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 **Phase 4: Formal verification**
 - [x] Lean: formalize and machine-check the repeated-layer induction for Lemma M
 - [x] Prove the two single-blend order laws and connect the ordered-control blend to Solidity's truncation-toward-zero recurrence
-- [x] Lean: prove the one-step ceil-division residual bound used in Lemma 1
-- [ ] Lean: prove the full evaluator error bound and shape-condition implications
+- [x] Lean: prove the full scaled evaluator error bound and its closed-form rounding term
+- [ ] Lean: prove shape-condition implications
 - [ ] Symbolic checker-correctness evidence
 - [ ] Model swaps as state transitions and prove slack-monotonicity for (iii), (iv)
 
@@ -621,3 +623,4 @@ Paste this README and use a prompt like:
 | 2026-12-01 | Added five full v4 PoolManager/router/hook gas measurements on the degree-12 constant-product certificate; full Foundry suite passes 29 tests. Verified Y-in hint: 838.6k gas; bisection fallback: 6.424M; other modes: 698.4k–6.422M | Measure broader curve families and multi-piece swap gas; continue Lean formalization |
 | 2026-12-01 | Added full-swap gas cases for the degree-12 StableSwap curve (694,275 gas) and a two-piece degree-12 constant-product curve crossing its join (725,992 gas). Full suite passes 31 tests | Benchmark more directions and parameter points; continue Lean formalization |
 | 2026-12-01 | Added `lean/SAV/BlendError.lean` with a machine-checked bound `0 ≤ Q·ceilDiv(n,Q) − n < Q` for Q > 0, establishing the per-layer rounding residual used in Lemma 1. `lake build` succeeds | Prove the full evaluator error induction; formalize shape-condition implications |
+| 2026-12-01 | Extended `BlendError.lean` to machine-check the full de Casteljau error induction and the closed form `n(Q−1)Q^(n−1)` for internal rounding, then include final guard-bit rounding. `lake build` succeeds | Formalize Bernstein shape-condition implications |
