@@ -10,11 +10,11 @@ The sum and derivative formulas are defined for every degree. The sum is
 proved equal to a function-indexed de Casteljau evaluator at every degree and
 row index, and its endpoint evaluations are also proved in arbitrary degree.
 The list-based `exactLayers` implementation is also connected to the sum at
-every degree. The derivative and second-derivative numerator identities have
-degree-two base cases; their arbitrary-degree algebraic bridges are separate
-from the still-open real-calculus interpretation. The dual tangent uses the
-parameter numerator `t`, so it represents `Q` times the ordinary derivative
-with respect to `t`.
+every degree. The arbitrary-degree derivative and second-derivative numerator
+identities are connected to the real polynomial calculus through the real
+Bernstein-basis sum and the scaled integer-numerator bridge. The dual tangent
+uses the parameter numerator `t`, so it represents `Q` times the ordinary
+derivative with respect to `t`.
 -/
 
 namespace SAV.BernsteinPolynomial
