@@ -1,4 +1,4 @@
-# Segun's AMM Verifiability (SAV)
+# SAV
 
 **Proof-carrying pricing curves for Uniswap v4 hooks**
 
@@ -61,6 +61,8 @@ These are **sufficient, not necessary**. If they fail on a good curve, subdivide
 **Lean-checked shape steps:** `lean/SAV/ShapeBounds.lean` proves that exact de Casteljau blends preserve a shared interval, converts the hook's rational slope cross-product checks into such an interval after denominator scaling, and shows that adjacent row differences equal blends of the original control differences. It also shows that nonnegative second differences remain nonnegative under exact blending. `lean/SAV/DerivativeIdentity.lean` propagates value/derivative pairs through the exact recurrence and proves that after `n+1` levels the derivative numerators equal `-(n+1)Q` times the exact blend of the original adjacent control differences. When the controls are non-increasing and `0 ≤ t ≤ Q` with `Q > 0`, the blended derivative numerators are nonpositive. This machine-checks the algebraic degree-scaled derivative-control recurrence and its sign. The remaining step is to connect that recurrence, and the second-difference formula, to classical derivative and convexity statements for the Bernstein polynomial as a function of its real parameter.
 
 `lean/SAV/BernsteinPolynomial.lean` now defines the integer Bernstein numerator by its binomial sum, plus adjacent-difference and second-difference formulas. It proves the de Casteljau evaluation identity through degree two, the derivative formula through degree two, the dual-tangent relation through degree two, and the second-derivative formula in degree two. The dual tangent is `Q` times the ordinary derivative with respect to `t`, due to the `Q` factor in `dualStep`. These are base cases; the general finite-sum reindexing and the proof that the formulas are actual formal derivatives remain open.
+
+`lean/SAV/SwapSafety.lean` formalizes the four reserve transitions as integer state changes and proves slack does not decrease for each accepted step or any finite composition of steps. Its assumptions are the quote/feasibility inequalities, antitonicity of the curve, and `net ≤ gross`; it is a mathematical state model, not yet a proof that the Solidity implementation always establishes those premises.
 
 **The certified curve is the one defined by the stored integer coefficients.** Quantization of coefficients is therefore not an error source in the certificate. How well it approximates a target invariant (e.g. xy = k) is a separate question (O7).
 
@@ -525,7 +527,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [ ] Lean: prove the Bernstein sum/de Casteljau evaluation identity and formal derivative identities for arbitrary degree
 - [ ] Lean: connect the slope and curvature-control identities to classical polynomial derivative and convexity
 - [ ] Symbolic checker-correctness evidence
-- [ ] Model swaps as state transitions and prove slack-monotonicity for (iii), (iv)
+- [x] Model the four swap modes as integer state transitions and prove slack-monotonicity for each step and finite walks under the required quote/fee premises
+- [ ] Prove the Solidity quote, fee, and reserve-update code establishes the premises of the state-transition model
 
 **Phase 5: Write-up**
 - [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem
@@ -614,3 +617,4 @@ Paste this README and use a prompt like:
 | 2026-12-01 | Added `lean/SAV/DerivativeIdentity.lean`: forward-mode dual controls satisfy the exact degree-scaled derivative-control recurrence across repeated de Casteljau layers. `lake build` succeeds | Connect the algebraic derivative recurrence and curvature controls to real polynomial calculus |
 | 2026-12-02 | Proved in Lean that the dual derivative numerators are nonpositive when all control drops are nonnegative and `0 ≤ t ≤ Q` with `Q > 0`. Direct Lean compilation succeeds | Connect the exact control recurrences to classical real polynomial derivative and convexity statements |
 | 2026-12-02 | Added `lean/SAV/BernsteinPolynomial.lean` with the explicit integer binomial-sum numerator and adjacent/second-difference formulas. Machine-checked evaluation, derivative and dual-tangent identities through degree two, plus the degree-two second-derivative formula; the dual tangent carries a factor `Q` | Prove the finite-sum identities for arbitrary degree and connect the formal derivative formulas to actual polynomial derivatives |
+| 2026-12-02 | Added `lean/SAV/SwapSafety.lean`: the four quote/feasibility-based reserve transitions and arbitrary finite swap walks preserve or increase slack under an antitone curve and `net ≤ gross`. Full Lean build succeeds | Prove the on-chain checker establishes the transition premises and verify the checker implementation against its mathematical specification |
