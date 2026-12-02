@@ -233,4 +233,22 @@ theorem tangentValues_dualLayers {Q t : Int} (n : Nat) (controls : List Int) :
       simp only [Int.add_mul, Int.one_mul]
       omega
 
+theorem tangentValues_nonpos_of_decreasing {Q t : Int}
+    (hQ : 0 < Q) (ht : 0 ≤ t) (htQ : t ≤ Q)
+    (n : Nat) (controls : List Int)
+    (hdecreasing : ∀ d ∈ adjacentDrops controls, 0 ≤ d) :
+    ∀ z ∈ tangentValues (dualLayers Q t (n + 1)
+      (controls.map fun c => (c, 0))), z ≤ 0 := by
+  rw [tangentValues_dualLayers]
+  intro z hz
+  rcases List.mem_map.mp hz with ⟨d, hd, rfl⟩
+  have hdNonneg : 0 ≤ d :=
+    exactLayers_nonneg ht htQ n (adjacentDrops controls) hdecreasing d hd
+  have hnNonneg : 0 ≤ (↑(n + 1) : Int) := by omega
+  have hQNonneg : 0 ≤ Q := by omega
+  have hproduct : 0 ≤ (↑(n + 1) : Int) * Q :=
+    Int.mul_nonneg hnNonneg hQNonneg
+  have hfactor : -((↑(n + 1) : Int) * Q) ≤ 0 := by omega
+  exact Int.mul_nonpos_of_nonpos_of_nonneg hfactor hdNonneg
+
 end SAV.DerivativeIdentity
