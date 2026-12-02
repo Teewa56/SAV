@@ -371,7 +371,7 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run library gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, and run full-swap gas benchmarks with `forge test --match-contract CertifiedCurveGasBenchmark -vvvv`. Regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Not yet measured or completed:** broader multi-piece fuzz and long swap walks; a Lean theorem identifying the recursive real de Casteljau polynomial with the explicit real binomial-basis sum and integer numerator; StableSwap parameter and domain sweeps; additional full-swap modes and parameter sweeps for StableSwap and multi-piece certificates.
+**Remaining evaluation work:** broaden multi-piece fuzzing to more edge cases and randomized input sequences; sweep StableSwap parameters and domains; and add full-swap parameter sweeps for StableSwap and multi-piece certificates. The arbitrary-degree real/integer Bernstein bridge and initial long multi-piece swap walks are now covered above.
 
 ---
 
@@ -449,7 +449,9 @@ beforeSwap(sender, key, params, hookData):
 | 8 | Benchmarks | Constant-product approximation (higher degree) and StableSwap-like curve with degree, m, M, E, Delta\*, approximation error, gas |
 | 9 | Paper / proposal | Rewritten around the certificate primitive and the Margin Theorem |
 
-**Minimum viable set:** 1, 2, 3, 4, 6 and one benchmark.
+
+The current proposal and focused related-work review are in [`docs/proposal.md`](./docs/proposal.md) and [`docs/literature-review.md`](./docs/literature-review.md).
+
 
 ## 13. Verification plan
 
@@ -510,7 +512,7 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; PoolManager/router tests cover every swap mode
 - [x] Native v4 liquidity add/remove blocked; hook reserves are seeded separately
 - [x] `CertifiedCurveHookFactory`: CREATE2 salt search, deployment, and creator-authorized reserve seeding
-- [~] Foundry fuzz/invariants: 256 randomized four-direction sequences preserve slack for both single-piece and two-piece curves across their join; randomized piecewise certificate and monotonicity checks pass; broader curve families and long swap walks remain
+- [~] Foundry fuzz/invariants: randomized four-direction sequences preserve slack for single-piece and piecewise curves; 256-run fuzzers now exercise 32-swap three-piece walks across a join and 48-swap quadratic-curve walks; still broaden curve families, domain edges, and input sequences
 
 **Phase 4: Formal verification**
 - [x] Lean: formalize and machine-check the repeated-layer induction for Lemma M
@@ -526,15 +528,15 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Lean: prove arbitrary-degree real polynomial derivative and second-derivative identities for the recursive de Casteljau polynomial
 - [x] Lean: connect finite integer control-drop conditions to antitonicity and optional convexity on `[0,1]`
 - [x] Lean: identify the recursive real de Casteljau polynomial with the explicit real Bernstein-basis sum and scaled integer numerator
-- [ ] Symbolic checker-correctness evidence
+- [~] Lean: formalize the per-piece accepted-condition specification and prove it implies ordered controls, slope-control bounds, and an antitone sampled evaluator; this is not a proof of the Solidity implementation
+- [~] Lean: connect retained-fee and four quote-branch premises to the swap-transition theorems; EVM arithmetic, source-level quote refinement, reserve writes, piece selection, and joins remain open
+- [ ] Symbolic checker-correctness evidence for the Solidity source and its 512-bit product-comparison assembly
 - [x] Model the four swap modes as integer state transitions and prove slack-monotonicity for each step and finite walks under the required quote/fee premises
-- [ ] Prove the Solidity quote, fee, and reserve-update code establishes the premises of the state-transition model
+- [ ] Prove the Solidity quote, fee, and reserve-update code establishes the premises of the state-transition model end to end
 
 **Phase 5: Write-up**
-- [ ] Rewrite proposal/paper around the certificate primitive and Margin Theorem
-- [ ] Related-work section with verified citations
-
-**Recommended next three actions:** (1) formalize the Solidity certificate checker's accepted conditions and prove they imply the swap-model premises; (2) broaden fuzzing to more curve families and longer multi-piece swap walks; (3) finish the literature review and rewrite the proposal around the certificate primitive and Margin Theorem.
+- [x] Draft proposal in `docs/proposal.md` around the certificate primitive and Margin Theorem, with formal-assurance limits stated
+- [~] Focused related-work review and DOI/source verification in `docs/literature-review.md`; systematic search and novelty assessment remain
 
 The hook currently requires `SAVSwapRouter` or an equivalent router: it settles trader input, then calls the hook to collect the hook's positive input delta in the same PoolManager unlock. A direct `PoolManager.swap` caller that does not collect this delta will fail unlock settlement. The hook checks that its address's low 14 bits equal `0x2a88`, so deployment needs CREATE2 salt mining. Liquidity changes are disabled. The owner must transfer seed balances to the hook before calling `seedReserves`.
 
@@ -613,3 +615,6 @@ The hook currently requires `SAVSwapRouter` or an equivalent router: it settles 
 | 2026-12-02 | Added `lean/SAV/RealBernstein.lean` with Mathlib-backed arbitrary-degree real derivative and second-derivative identities for the recursive de Casteljau polynomial. Proved non-increasing controls imply antitonicity and nonnegative second differences imply convexity on `[0,1]`; direct Lean compilation succeeds | Prove the explicit real binomial-basis bridge; continue with symbolic checker evidence and the remaining roadmap items |
 | 2026-12-02 | Proved the recursive real control polynomial equals its explicit Bernstein-basis sum, and that its normalized evaluation scaled by `Q^n` equals the integer Bernstein numerator for nonzero `Q`. Full Lean build and all 32 Foundry tests pass | Formalize checker soundness and connect its validated premises to the swap-transition model |
 | 2026-12-02 | Added finite-list Lean corollaries matching the checker's strict-decrease and optional nonincreasing-drop conditions to antitonicity and convexity of the corresponding real Bernstein curve. These prove the mathematical consequences of the conditions, not yet that the Solidity checker implementation enforces them | Prove checker implementation soundness and connect hook quote/fee/reserve code to the swap model |
+| 2026-12-02 | Added `lean/SAV/CertificateSoundness.lean`: the per-piece specification records width/precision, signed-control and overflow guards, strict drops, optional convexity, and exact slope cross-products; these imply an ordered padded control family, slope bounds, and antitonicity. The specification includes hook-constructor checks but is not a proof of source refinement | Model actual Solidity arrays, piecewise endpoint selection, EVM arithmetic, fee implementation, and hook reserve writes |
+| 2026-12-02 | Added fuzz coverage for 32-step three-piece walks crossing a join and 48-step degree-two quadratic walks; both 256-run suites pass | Expand curve shapes, boundary scenarios, and randomized swap directions |
+| 2026-12-02 | Drafted `docs/proposal.md` and a focused DOI-checked `docs/literature-review.md`; both explicitly avoid an unverified novelty claim | Conduct a systematic prior-art search and revise the proposal after source-level checker verification |
