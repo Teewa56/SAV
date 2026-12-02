@@ -92,6 +92,29 @@ theorem exactLayer_length (Q t : Int) :
           rw [htail]
           omega
 
+theorem exactLayer_getD {Q t : Int} (values : List Int) (i : Nat)
+    (hi : i + 1 < values.length) :
+    (exactLayer Q t values).getD i 0 =
+      weighted Q t (values.getD i 0) (values.getD (i + 1) 0) := by
+  induction values generalizing i with
+  | nil => simp at hi
+  | cons a values ih =>
+      cases i with
+      | zero =>
+          cases values with
+          | nil => simp at hi
+          | cons b rest =>
+              simp [exactLayer]
+      | succ i =>
+          cases values with
+          | nil => simp at hi
+          | cons b rest =>
+              have hi' : i + 1 < (b :: rest).length := by
+                change i + 2 < rest.length + 2 at hi
+                change i + 1 < rest.length + 1
+                omega
+              simpa [exactLayer] using ih (i := i) hi'
+
 theorem exactLayers_length (Q t : Int) :
     ∀ n (values : List Int), n ≤ values.length →
       (exactLayers Q t n values).length = values.length - n := by

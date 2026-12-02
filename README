@@ -60,7 +60,7 @@ These are **sufficient, not necessary**. If they fail on a good curve, subdivide
 
 **Lean-checked shape steps:** `lean/SAV/ShapeBounds.lean` proves that exact de Casteljau blends preserve a shared interval, converts the hook's rational slope cross-product checks into such an interval after denominator scaling, and shows that adjacent row differences equal blends of the original control differences. It also shows that nonnegative second differences remain nonnegative under exact blending. `lean/SAV/DerivativeIdentity.lean` propagates value/derivative pairs through the exact recurrence and proves that after `n+1` levels the derivative numerators equal `-(n+1)Q` times the exact blend of the original adjacent control differences. When the controls are non-increasing and `0 ≤ t ≤ Q` with `Q > 0`, the blended derivative numerators are nonpositive. This machine-checks the algebraic degree-scaled derivative-control recurrence and its sign. The remaining step is to connect that recurrence, and the second-difference formula, to classical derivative and convexity statements for the Bernstein polynomial as a function of its real parameter.
 
-`lean/SAV/BernsteinPolynomial.lean` defines the integer Bernstein numerator by its binomial sum, plus adjacent-difference and second-difference formulas. It proves the explicit sum evaluates to `c_0 Q^n` and `c_n Q^n` at the endpoints for every degree. It now also proves the arbitrary-degree interior identity between this sum and a function-indexed de Casteljau evaluator, at every row index. The proof machine-checks the Pascal-based finite-sum reindexing, including the final zero term, and the evaluator recurrence is exactly the weighted blend used by the list implementation. The direct theorem connecting the list-based `exactLayers` result to this function-indexed evaluator is still open beyond degree two. The derivative formula through degree two, dual-tangent relation through degree two, and second-derivative formula in degree two remain base cases. The dual tangent is `Q` times the ordinary derivative with respect to `t`, due to the `Q` factor in `dualStep`. Formal calculus derivative proofs also remain open.
+`lean/SAV/BernsteinPolynomial.lean` defines the integer Bernstein numerator by its binomial sum, plus adjacent-difference and second-difference formulas. It proves the explicit sum evaluates to `c_0 Q^n` and `c_n Q^n` at the endpoints for every degree. The arbitrary-degree interior identity is proved both for a function-indexed de Casteljau evaluator at every row index and for the repository's list-based `exactLayers` implementation, yielding a singleton row equal to the Bernstein numerator for every control list of length `n+1`. The proof machine-checks the Pascal-based finite-sum reindexing and list indexing, including boundary terms. For arbitrary degrees, the derivative numerator is identified with the Bernstein sum of adjacent control differences, the second-derivative numerator with the sum of second differences, and the dual tangent with `Q` times the derivative numerator. These are algebraic Bernstein-basis identities; their interpretation as real polynomial derivatives and convexity statements remains open. The dual tangent carries the factor `Q` because `dualStep` injects the parameter numerator.
 
 `lean/SAV/SwapSafety.lean` formalizes the four reserve transitions as integer state changes and proves slack does not decrease for each accepted step or any finite composition of steps. Its assumptions are the quote/feasibility inequalities, antitonicity of the curve, and `net ≤ gross`; it is a mathematical state model, not yet a proof that the Solidity implementation always establishes those premises.
 
@@ -199,7 +199,7 @@ In particular g_hat(x) > g_hat(x') whenever **x' - x > E/m**. Below that scale t
 
 `lean/SAV/Piecewise.lean` defines a finite recursive piecewise curve and proves the gluing argument for any number of pieces. `PiecewiseCurve.antitone_approximate` shows the assembled approximation is antitone when each piece is antitone on its own interval and adjacent approximation values agree exactly at every join. `PiecewiseCurve.error_whole` proves the assembled approximation error lies in `[0, maxError]`, where `maxError` is the maximum of the individual piece bounds; it assumes the per-piece error bounds and exact endpoint agreement.
 
-For Bernstein pieces, the endpoint agreement follows from evaluating each piece at its endpoint when adjacent controls match (`c_n^(j) = c_0^(j+1)`). The existing endpoint evaluation lemmas establish that exactness for degree one and two; the general-degree sum/de Casteljau bridge is still open. Thus the finite gluing result is machine-checked, while deriving each piece's premises from the arbitrary-degree Bernstein certificate remains open. C1 conditions are only needed if a continuous marginal price is required.
+For Bernstein pieces, the endpoint agreement follows from evaluating each piece at its endpoint when adjacent controls match (`c_n^(j) = c_0^(j+1)`). The arbitrary-degree endpoint evaluation and sum/de Casteljau bridge establish this for all degrees. Thus the finite gluing result is machine-checked, while deriving each piece's premises from the Bernstein certificate remains open. C1 conditions are only needed if a continuous marginal price is required.
 
 ### 7.5 Caveats still open
 
@@ -392,21 +392,17 @@ The original numerical scripts remain at the repository root and require Python 
 | D9 | Exact-in output is priced at net input; reserve receives gross input; retain a defensive revert | Slack does not decrease; relies on Lemma M |
 | D10 | Certificate must check c_0 >= ... >= c_n (and joint equality for pieces) | Load-bearing for Lemma M and all swap proofs |
 | D11 | Proportional input fee r/B, fee rounded down in integer units and retained in reserves | Net input prices the trade; actual fee amount appears in theorem bounds (7.6) |
+| D12 | Native liquidity modifications are disabled | `beforeAddLiquidity` and `beforeRemoveLiquidity` revert; deposit/withdraw normalization and slack claims are outside the supported model |
 
 ### Open
 
 | ID | Question | Notes |
 |---|---|---|
-| O1 | Certificate shape | **Option A:** one polynomial plus subdivision certificate (hook verifies exact dyadic subdivision on-chain). **Option B:** curve stored directly as piecewise polynomial; certificate is per-piece shape conditions plus joint equality. *(no on-chain subdivision verification; joints exact by 7.4). |
-| O2 | Boundary policy | Revert, clamp or fee spike near the edge of [a, b] |
-| O4 | Piece lookup | Binary search over breakpoints; bound its gas; per-piece E |
 | O6 | Number formats | Mostly resolved by D6/D7 and the int256 budget; confirm coefficient magnitude limits per token decimals |
 | O7 | Approximating target invariants | Chebyshev/Remez fit first, then convert to Bernstein. Higher degree or more pieces needed (9.3) |
-| O8 | Liquidity add/remove under normalization | Track L; rounding at deposit/withdraw must not reduce slack |
-| O9 | Dust policy | Revert on zero output, or enforce minimum size floor(E/m) + 1 |
 | O10 | Mismatched-decimals regime | Very small or very large m; state results in Y-space; check overflow budget |
 
-(O5, Newton vs bisection, is resolved by D8: bisection with a provable cap on-chain, Newton only off-chain for hints.)
+Resolved: O1 uses directly stored piecewise certificates (Option B); O2 reverts when a swap exceeds the certified domain; O4 uses binary piece lookup and has gas measurements in 9.4; O8 is out of scope because D12 disables liquidity modifications; O9 reverts on zero-output trades. O5 (Newton vs bisection) is resolved by D8: bisection with a provable cap on-chain, Newton only off-chain for hints.
 
 ---
 
@@ -495,8 +491,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Corrected (v), (v'), exact-in rule; numerical confirmation
 - [x] Specify proportional input fees and restate (ii), (iii), (v), (v') with the actual rounded fee (O3)
 - [x] Write the fee-free (v') proof in full
-- [ ] Piecewise corollary 7.4 as a full proof, including per-piece E
-- [ ] Liquidity normalization and slack under deposits/withdrawals (O8)
+- [x] Piecewise corollary 7.4 as a full proof, including per-piece E (finite recursive gluing and maximum of heterogeneous per-piece error bounds in `lean/SAV/Piecewise.lean`)
+- [x] Liquidity normalization and slack under deposits/withdrawals (O8): resolved by disabling native liquidity modifications (D12)
 - [ ] Literature check: is Lemma M known? How do others state AMM rounding guarantees?
 
 **Phase 1: Off-chain core**
@@ -526,7 +522,8 @@ Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sym
 - [x] Lean: propagate dual value/derivative numerators and prove the degree-scaled adjacent-difference identity
 - [x] Lean: prove exact dual derivative numerators are nonpositive for non-increasing controls and valid blend parameters
 - [x] Lean: define the Bernstein numerator and derivative-control formulas without Mathlib; prove evaluation and derivative base cases through degree two
-- [ ] Lean: prove the Bernstein sum/de Casteljau evaluation identity and formal derivative identities for arbitrary degree
+- [x] Lean: prove the Bernstein sum/de Casteljau evaluation identity for arbitrary degree, including the list-based `exactLayers` implementation
+- [ ] Lean: connect the arbitrary-degree algebraic derivative identities to real polynomial calculus
 - [ ] Lean: connect the slope and curvature-control identities to classical polynomial derivative and convexity
 - [ ] Symbolic checker-correctness evidence
 - [x] Model the four swap modes as integer state transitions and prove slack-monotonicity for each step and finite walks under the required quote/fee premises
@@ -609,4 +606,6 @@ The hook currently requires `SAVSwapRouter` or an equivalent router: it settles 
 | 2026-12-02 | Added `lean/SAV/SwapSafety.lean`: the four quote/feasibility-based reserve transitions and arbitrary finite swap walks preserve or increase slack under an antitone curve and `net ≤ gross`. Full Lean build succeeds | Prove the on-chain checker establishes the transition premises and verify the checker implementation against its mathematical specification |
 | 2026-12-02 | Extended `lean/SAV/Piecewise.lean` from two-branch gluing to finite recursive piecewise curves. Lean proves global antitonicity from local segment antitonicity and exact joins, plus a uniform error bound equal to the maximum per-piece bound. Fixed outdated `max` lemma names so `lake build` succeeds again | Prove arbitrary-degree Bernstein sum/de Casteljau identities and derive the piecewise premises from the Bernstein certificate |
 | 2026-12-02 | Added arbitrary-degree Pascal and binomial boundary lemmas, plus machine-checked endpoint evaluations of the explicit Bernstein sum (`c_0 Q^n` and `c_n Q^n`). Full Lean build succeeds; the interior sum/de Casteljau bridge and general calculus identities remain open | Prove the arbitrary-degree interior finite-sum/de Casteljau identity, then connect derivative and second-difference controls to formal polynomial derivatives |
-| 2026-12-02 | Proved the arbitrary-degree one-step recurrence for the explicit binomial Bernstein sum using Pascal reindexing, including the boundary zero term. Added a function-indexed de Casteljau evaluator and proved its value equals the Bernstein sum at every degree and row index. Full Lean build succeeds. The bridge from the existing list-based `exactLayers` implementation remains open | Connect list-based `exactLayers` to the function-indexed evaluator; then connect arbitrary-degree derivative and curvature formulas to formal calculus |
+| 2026-12-02 | Proved the arbitrary-degree one-step recurrence for the explicit binomial Bernstein sum using Pascal reindexing, including the boundary zero term. Added a function-indexed de Casteljau evaluator and proved its value equals the Bernstein sum at every degree and row index. Then proved the list-based `exactLayers` implementation equals that evaluator and reduces to the Bernstein numerator for every control list of length `n+1`. Full Lean build succeeds | Formalize actual polynomial calculus identities, connect derivative/curvature bounds to classical calculus, and address remaining non-Lean roadmap items |
+| 2026-12-02 | Proved arbitrary-degree algebraic identities connecting the derivative numerator to adjacent control differences and the second-derivative numerator to second differences; connected the dual de Casteljau tangent to `Q` times the derivative numerator. The full Lean build is warning-free. These identities are not yet interpreted as real derivatives | Connect the algebraic identities to classical polynomial calculus; proceed with checker-correctness evidence and the remaining roadmap items |
+| 2026-12-02 | Resolved O8 by documenting the existing no-liquidity policy (D12) and added a Foundry test that both native add- and remove-liquidity callbacks revert | Verify the targeted hook test and continue with the remaining formal/calculus and checker evidence |

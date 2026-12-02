@@ -7,7 +7,7 @@ import {IHooks} from "@uniswap/v4-core/interfaces/IHooks.sol";
 import {PoolKey} from "@uniswap/v4-core/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/types/Currency.sol";
 import {BalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/types/BalanceDelta.sol";
-import {SwapParams} from "@uniswap/v4-core/types/PoolOperation.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/types/PoolOperation.sol";
 import {BernsteinCert} from "../src/BernsteinCert.sol";
 import {CertifiedCurveHook} from "../src/CertifiedCurveHook.sol";
 import {CertifiedCurveHookFactory} from "../src/CertifiedCurveHookFactory.sol";
@@ -116,6 +116,16 @@ contract CertifiedCurveHookTest is Test {
         assertEq(uint256(uint128(-delta.amount0())), 10);
         assertGt(token1.balanceOf(address(this)), beforeY);
         assertEq(hook.reserveX(), 110);
+    }
+
+    function testNativeLiquidityChangesAreDisabled() public {
+        ModifyLiquidityParams memory params;
+
+        vm.expectRevert(CertifiedCurveHook.LiquidityDisabled.selector);
+        hook.beforeAddLiquidity(address(this), key, params, "");
+
+        vm.expectRevert(CertifiedCurveHook.LiquidityDisabled.selector);
+        hook.beforeRemoveLiquidity(address(this), key, params, "");
     }
 
     function testExactInputYForXVerifiesHintAndSettles() public {
