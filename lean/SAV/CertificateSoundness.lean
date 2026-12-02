@@ -1,6 +1,7 @@
 import SAV.ConcreteBlend
 import SAV.SwapSafety
 import SAV.RealBernstein
+import SAV.FeeSoundness
 
 /-!
 Spec-level soundness for the per-piece conditions checked by `BernsteinCert`
@@ -206,6 +207,24 @@ theorem retained_fee_net_le_gross (quote : RetainedFee) :
   have hretained := quote.retained
   have hfee := quote.feeNonnegative
   omega
+
+def feeQuote (gross rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator) : RetainedFee where
+  gross := gross
+  net := SAV.FeeSoundness.net gross rate denominator
+  fee := SAV.FeeSoundness.fee gross rate denominator
+  netNonnegative := Int.natCast_nonneg _
+  feeNonnegative := Int.natCast_nonneg _
+  retained := by
+    have h := SAV.FeeSoundness.net_add_fee_eq_gross
+      gross rate denominator hden hrate
+    exact_mod_cast h
+
+theorem fee_quote_satisfies_transition_premise (gross rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator) :
+    (SAV.FeeSoundness.net gross rate denominator : Int) ≤ gross := by
+  have h := SAV.FeeSoundness.net_le_gross gross rate denominator hden hrate
+  exact_mod_cast h
 
 theorem exactInX_branch_preserves_slack
     (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)

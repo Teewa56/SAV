@@ -10,4 +10,5 @@ package «sav» where
 lean_lib SAV where
   roots := #[`SAV.LemmaM, `SAV.ConcreteBlend, `SAV.BlendError, `SAV.ShapeBounds,
     `SAV.DerivativeIdentity, `SAV.BernsteinPolynomial, `SAV.SwapSafety,
-    `SAV.Piecewise, `SAV.RealBernstein, `SAV.CertificateSoundness]
+    `SAV.Piecewise, `SAV.RealBernstein, `SAV.FeeSoundness,
+    `SAV.CertificateSoundness]
