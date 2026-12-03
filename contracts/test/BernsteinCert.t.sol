@@ -225,4 +225,134 @@ contract BernsteinCertTest {
         }
         require(caseCount >= 4, "too few checker vectors");
     }
+
+    function testFuzzProductGeMatchesIndependent512BitReference(
+        uint256 a,
+        uint256 b,
+        uint256 c,
+        uint256 d
+    ) external pure {
+        bool actual = BernsteinCert._productGe(a, b, c, d);
+        (uint256 aHi, uint256 aLo) = _referenceProduct(a, b);
+        (uint256 cHi, uint256 cLo) = _referenceProduct(c, d);
+        bool expected = aHi > cHi || (aHi == cHi && aLo >= cLo);
+        require(actual == expected, "512-bit product comparison mismatch");
+    }
+
+    function testProductGeAtUint256Boundaries() external pure {
+        uint256 max = type(uint256).max;
+        require(BernsteinCert._productGe(max, max, max, max), "equal max products");
+        require(
+            BernsteinCert._productGe(max, max, max, max - 1),
+            "max product must exceed adjacent product"
+        );
+        require(
+            !BernsteinCert._productGe(max, max - 1, max, max),
+            "adjacent product must not exceed max product"
+        );
+        require(BernsteinCert._productGe(0, max, 0, 0), "zero products are equal");
+        require(!BernsteinCert._productGe(0, 0, 1, 1), "zero below positive product");
+    }
+
+    function checkProductGeAllUint256(uint256 a, uint256 b, uint256 c, uint256 d)
+        external
+        pure
+    {
+        assert(
+            BernsteinCert._productGe(a, b, c, d)
+                == _referenceProductGe(a, b, c, d)
+        );
+    }
+
+    function checkLinearValidPieceMatchesReference(
+        uint256 left,
+        uint256 right,
+        int256 high,
+        int256 low,
+        uint256 mNumerator,
+        uint256 mDenominator,
+        uint256 maxNumerator,
+        uint256 maxDenominator,
+        bool requireConvex
+    ) external pure {
+        int256[] memory controls = new int256[](2);
+        controls[0] = high;
+        controls[1] = low;
+        BernsteinCert.Piece memory piece = BernsteinCert.Piece(left, right, controls);
+        BernsteinCert.SlopeBounds memory bounds = BernsteinCert.SlopeBounds(
+            mNumerator,
+            mDenominator,
+            maxNumerator,
+            maxDenominator,
+            requireConvex
+        );
+        assert(
+            BernsteinCert.validPiece(piece, bounds)
+                == _referenceLinearValidPiece(
+                    left,
+                    right,
+                    high,
+                    low,
+                    mNumerator,
+                    mDenominator,
+                    maxNumerator,
+                    maxDenominator
+                )
+        );
+    }
+
+    function _referenceLinearValidPiece(
+        uint256 left,
+        uint256 right,
+        int256 high,
+        int256 low,
+        uint256 mNumerator,
+        uint256 mDenominator,
+        uint256 maxNumerator,
+        uint256 maxDenominator
+    ) private pure returns (bool) {
+        if (right <= left) return false;
+        uint256 width = right - left;
+        if ((width & (width - 1)) != 0) return false;
+        if (
+            mNumerator == 0 || mDenominator == 0 || maxDenominator == 0
+                || !_referenceProductGe(maxNumerator, mDenominator, mNumerator, maxDenominator)
+        ) return false;
+        if (high <= low) return false;
+        if (low < 0 && high > type(int256).max + low) return false;
+        uint256 drop = uint256(high - low);
+        return _referenceProductGe(drop, mDenominator, mNumerator, width)
+            && _referenceProductGe(maxNumerator, width, drop, maxDenominator);
+    }
+
+    function _referenceProductGe(uint256 a, uint256 b, uint256 c, uint256 d)
+        private
+        pure
+        returns (bool)
+    {
+        (uint256 aHi, uint256 aLo) = _referenceProduct(a, b);
+        (uint256 cHi, uint256 cLo) = _referenceProduct(c, d);
+        return aHi > cHi || (aHi == cHi && aLo >= cLo);
+    }
+
+    function _referenceProduct(uint256 a, uint256 b)
+        private
+        pure
+        returns (uint256 high, uint256 low)
+    {
+        uint256 mask = type(uint128).max;
+        uint256 aLow = a & mask;
+        uint256 aHigh = a >> 128;
+        uint256 bLow = b & mask;
+        uint256 bHigh = b >> 128;
+
+        uint256 lowLow = aLow * bLow;
+        uint256 lowHigh = aLow * bHigh;
+        uint256 highLow = aHigh * bLow;
+        uint256 highHigh = aHigh * bHigh;
+        uint256 middle = (lowLow >> 128) + (lowHigh & mask) + (highLow & mask);
+
+        low = ((middle & mask) << 128) | (lowLow & mask);
+        high = highHigh + (lowHigh >> 128) + (highLow >> 128) + (middle >> 128);
+    }
 }

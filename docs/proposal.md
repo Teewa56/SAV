@@ -125,23 +125,26 @@ The assurance case is layered:
 3. **Checker specification:** `lean/SAV/CertificateSoundness.lean` models
    the accepted per-piece shape and slope cross-products and proves that these
    imply ordered evaluator controls, a nonincreasing sampled curve, rational
-   derivative-control bounds, and the fee inequality required by the
-   transition model.
+   derivative-control bounds. `lean/SAV/FeeSoundness.lean` separately models
+   the integer fee formulas and proves retained-fee decomposition, `net ≤
+   gross`, and exact, least gross-for-net behavior. Fee-aware Lean wrappers
+   pass those specified fee results into all four transition theorems.
 4. **Swap transitions:** Lean proves slack monotonicity for each of the four
    swap modes and all finite walks, assuming the quote/feasibility checks and
-   `net <= gross`.
+   the mathematical fee specification.
 5. **Implementation evidence:** Foundry fuzzing and Python differential
    vectors exercise the Solidity code. These are tests, not proofs of the
    source-to-spec refinement.
 
 The remaining formal gap is the refinement from Solidity's `validPiece`,
 `validCurve`, `evaluate`, fee arithmetic, quote searches, reserve writes, and
-PoolManager deltas to the corresponding Lean predicates and transition. In
-particular, the 512-bit `_productGe` assembly, EVM overflow/revert behavior,
-piece selection and endpoint evaluation at joins, gross-for-net arithmetic,
-and callback settlement have not yet been verified in a source-level symbolic
-or machine-checked proof. The Lean checker model assumes these operations
-return normally and satisfy their stated integer specification.
+PoolManager deltas to the corresponding Lean predicates and transition. The
+Lean fee model proves properties of the intended quotient formulas; it does
+not verify `SAVFee._mulDiv`'s 512-bit assembly or its overflow/revert behavior.
+Likewise, `_productGe`, EVM checked arithmetic, piece selection and endpoint
+evaluation at joins, and callback settlement have not yet been verified in a
+source-level symbolic or machine-checked proof. The Lean models assume these
+operations return normally and satisfy their stated integer specifications.
 
 ## Evaluation plan and current evidence
 

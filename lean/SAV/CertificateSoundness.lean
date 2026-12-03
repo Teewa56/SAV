@@ -218,13 +218,120 @@ def feeQuote (gross rate denominator : Nat)
   retained := by
     have h := SAV.FeeSoundness.net_add_fee_eq_gross
       gross rate denominator hden hrate
-    exact_mod_cast h
+    exact_mod_cast h.symm
 
 theorem fee_quote_satisfies_transition_premise (gross rate denominator : Nat)
     (hden : 0 < denominator) (hrate : rate < denominator) :
     (SAV.FeeSoundness.net gross rate denominator : Int) ≤ gross := by
   have h := SAV.FeeSoundness.net_le_gross gross rate denominator hden hrate
   exact_mod_cast h
+
+def feeNetInt (gross rate denominator : Nat) : Int :=
+  SAV.FeeSoundness.net gross rate denominator
+
+theorem feeNetInt_nonnegative (gross rate denominator : Nat) :
+    0 ≤ feeNetInt gross rate denominator :=
+  Int.natCast_nonneg _
+
+theorem feeNetInt_le_gross (gross rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator) :
+    feeNetInt gross rate denominator ≤ gross := by
+  exact fee_quote_satisfies_transition_premise gross rate denominator hden hrate
+
+theorem grossForNet_feeNet_eq (target rate denominator : Nat)
+    (_hden : 0 < denominator) (hrate : rate < denominator) :
+    feeNetInt (SAV.FeeSoundness.grossForNet target rate denominator)
+        rate denominator = target := by
+  by_cases htarget : target = 0
+  · subst target
+    simp [feeNetInt, SAV.FeeSoundness.net, SAV.FeeSoundness.fee,
+      SAV.FeeSoundness.grossForNet]
+  · have h := SAV.FeeSoundness.net_grossForNet_eq_target target rate denominator
+      (Nat.pos_of_ne_zero htarget) hrate
+    change (SAV.FeeSoundness.net
+      (SAV.FeeSoundness.grossForNet target rate denominator) rate denominator : Int) =
+        target
+    exact_mod_cast h
+
+theorem exactInX_fee_branch_preserves_slack
+    (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)
+    (gross rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator) :
+    SAV.SwapSafety.slack (sampledCurve piece)
+        ⟨s.x + gross,
+          s.y - (sampledCurve piece s.x -
+            sampledCurve piece (s.x + feeNetInt gross rate denominator))⟩ ≥
+      SAV.SwapSafety.slack (sampledCurve piece) s := by
+  exact SAV.SwapSafety.exactInX_slack (accepted_sampled_curve_antitone piece)
+    s gross
+    (feeNetInt gross rate denominator)
+    (feeNetInt_nonnegative gross rate denominator)
+    (feeNetInt_le_gross gross rate denominator hden hrate)
+
+theorem exactOutY_fee_branch_preserves_slack
+    (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)
+    (target output rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator)
+    (hquote : sampledCurve piece (s.x + target) ≤
+      sampledCurve piece s.x - output) :
+    SAV.SwapSafety.slack (sampledCurve piece)
+        ⟨s.x + SAV.FeeSoundness.grossForNet target rate denominator,
+          s.y - output⟩ ≥
+      SAV.SwapSafety.slack (sampledCurve piece) s := by
+  have hnet := grossForNet_feeNet_eq target rate denominator hden hrate
+  have hquote' :
+      sampledCurve piece
+          (s.x + feeNetInt
+            (SAV.FeeSoundness.grossForNet target rate denominator) rate denominator) ≤
+        sampledCurve piece s.x - output := by
+    rw [hnet]
+    exact hquote
+  exact SAV.SwapSafety.exactOutY_slack (accepted_sampled_curve_antitone piece) s
+    (SAV.FeeSoundness.grossForNet target rate denominator)
+    (feeNetInt (SAV.FeeSoundness.grossForNet target rate denominator) rate denominator)
+    output
+    (feeNetInt_nonnegative _ _ _)
+    (feeNetInt_le_gross _ _ _ hden hrate)
+    hquote'
+
+theorem exactInY_fee_branch_preserves_slack
+    (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)
+    (gross netOutput rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator)
+    (hfeasible : sampledCurve piece (s.x - netOutput) ≤
+      sampledCurve piece s.x + feeNetInt gross rate denominator) :
+    SAV.SwapSafety.slack (sampledCurve piece)
+        ⟨s.x - netOutput, s.y + gross⟩ ≥
+      SAV.SwapSafety.slack (sampledCurve piece) s := by
+  exact SAV.SwapSafety.exactInY_slack (sampledCurve piece) s gross
+    (feeNetInt gross rate denominator) netOutput
+    (feeNetInt_nonnegative gross rate denominator)
+    (feeNetInt_le_gross gross rate denominator hden hrate)
+    hfeasible
+
+theorem exactOutX_fee_branch_preserves_slack
+    (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)
+    (target xOutput rate denominator : Nat)
+    (hden : 0 < denominator) (hrate : rate < denominator)
+    (hquote : (target : Int) =
+      sampledCurve piece (s.x - xOutput) - sampledCurve piece s.x) :
+    SAV.SwapSafety.slack (sampledCurve piece)
+        ⟨s.x - xOutput,
+          s.y + SAV.FeeSoundness.grossForNet target rate denominator⟩ ≥
+      SAV.SwapSafety.slack (sampledCurve piece) s := by
+  have hnet := grossForNet_feeNet_eq target rate denominator hden hrate
+  have hquote' :
+      feeNetInt (SAV.FeeSoundness.grossForNet target rate denominator) rate denominator =
+        sampledCurve piece (s.x - xOutput) - sampledCurve piece s.x := by
+    rw [hnet]
+    exact hquote
+  exact SAV.SwapSafety.exactOutX_slack (sampledCurve piece) s
+    (SAV.FeeSoundness.grossForNet target rate denominator)
+    (feeNetInt (SAV.FeeSoundness.grossForNet target rate denominator) rate denominator)
+    xOutput
+    (feeNetInt_nonnegative _ _ _)
+    (feeNetInt_le_gross _ _ _ hden hrate)
+    hquote'
 
 theorem exactInX_branch_preserves_slack
     (piece : AcceptedPiece) (s : SAV.SwapSafety.PoolState)

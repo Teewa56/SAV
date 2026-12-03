@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {SAVFee} from "../src/SAVFee.sol";
+import {FullMath} from "../../lib/v4-core/src/libraries/FullMath.sol";
 
 /// @dev Minimal Foundry tests; no external test library is required.
 contract SAVFeeTest {
@@ -37,6 +38,33 @@ contract SAVFeeTest {
         require(reconstructed <= gross, "inverse exceeded source gross");
         require(SAVFee.net(reconstructed, 30, 1000) == netAmount, "large inverse mismatch");
         require(SAVFee.net(reconstructed - 1, 30, 1000) < netAmount, "large inverse not least");
+    }
+
+    function testFuzzFeeMatchesIndependentFullMath(
+        uint256 gross,
+        uint256 numeratorSeed,
+        uint256 denominatorSeed
+    ) external pure {
+        uint256 denominator = denominatorSeed | 1;
+        uint256 numerator = numeratorSeed % denominator;
+        uint256 expected = FullMath.mulDiv(gross, numerator, denominator);
+        require(SAVFee.fee(gross, numerator, denominator) == expected, "fee mulDiv mismatch");
+    }
+
+    function testFuzzGrossForNetMatchesIndependentFullMath(
+        uint256 targetSeed,
+        uint256 denominatorSeed
+    ) external pure {
+        uint256 target = targetSeed % (type(uint256).max / 3) + 1;
+        uint256 denominator = denominatorSeed | 1;
+        uint256 numerator = denominator / 2;
+        uint256 complement = denominator - numerator;
+        uint256 expected =
+            FullMath.mulDiv(target - 1, denominator, complement) + 1;
+        uint256 actual = SAVFee.grossForNet(target, numerator, denominator);
+        require(actual == expected, "grossForNet mulDiv mismatch");
+        require(SAVFee.net(actual, numerator, denominator) == target, "wrong target net");
+        require(SAVFee.net(actual - 1, numerator, denominator) < target, "not least gross");
     }
 
     function testSection76ExactInFeeAdjustedBounds() external pure {

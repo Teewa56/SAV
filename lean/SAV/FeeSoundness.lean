@@ -50,8 +50,7 @@ theorem grossForNet_positive (target rate denominator : Nat)
   simp [grossForNet, Nat.ne_of_gt htarget]
 
 theorem grossForNet_product_bounds (target rate denominator : Nat)
-    (htarget : 0 < target) (hden : 0 < denominator)
-    (hrate : rate < denominator) :
+    (htarget : 0 < target) (hrate : rate < denominator) :
     (target - 1) * denominator <
         grossForNet target rate denominator * (denominator - rate) ∧
       grossForNet target rate denominator * (denominator - rate) ≤
@@ -88,5 +87,131 @@ theorem grossForNet_product_bounds (target rate denominator : Nat)
     rw [hgross, Nat.add_mul, Nat.one_mul]
     change quotient * width + width ≤ target * denominator
     omega
+
+theorem net_grossForNet_eq_target (target rate denominator : Nat)
+    (htarget : 0 < target) (hrate : rate < denominator) :
+    net (grossForNet target rate denominator) rate denominator = target := by
+  have hden : 0 < denominator := by omega
+  let gross := grossForNet target rate denominator
+  let retained := denominator - rate
+  have hbounds := grossForNet_product_bounds target rate denominator htarget hrate
+  have hlower : (target - 1) * denominator < gross * retained := by
+    simpa [gross, retained] using hbounds.1
+  have hupper : gross * retained ≤ target * denominator := by
+    simpa [gross, retained] using hbounds.2
+  have hgross_ge : target ≤ gross := by
+    by_cases hge : target ≤ gross
+    · exact hge
+    · have hlt : gross < target := Nat.lt_of_not_ge hge
+      have hmul1 : gross * retained ≤ gross * denominator :=
+        Nat.mul_le_mul_left gross (Nat.sub_le _ _)
+      have hmul2 : gross * denominator ≤ (target - 1) * denominator :=
+        Nat.mul_le_mul_right denominator (by omega)
+      omega
+  have hdecomp : gross * retained + gross * rate = gross * denominator := by
+    calc
+      gross * retained + gross * rate = gross * (retained + rate) := by
+        rw [Nat.mul_add]
+      _ = gross * denominator := by
+        rw [Nat.sub_add_cancel (Nat.le_of_lt hrate)]
+  have htargetParts : (gross - target) * denominator +
+      target * denominator = gross * denominator := by
+    calc
+      (gross - target) * denominator + target * denominator =
+          ((gross - target) + target) * denominator := by rw [Nat.add_mul]
+      _ = gross * denominator := by
+        rw [Nat.sub_add_cancel hgross_ge]
+  have hfeeLowerProduct : (gross - target) * denominator ≤ gross * rate := by
+    omega
+  have hfeeUpperProduct :
+      gross * rate < (gross - target) * denominator + denominator := by
+    have htargetSplit : (target - 1) * denominator + denominator =
+        target * denominator := by
+      calc
+        (target - 1) * denominator + denominator =
+            (target - 1) * denominator + 1 * denominator := by simp
+        _ = ((target - 1) + 1) * denominator := by rw [← Nat.add_mul]
+        _ = target * denominator := by
+          rw [Nat.sub_add_cancel (by omega : 1 ≤ target)]
+    have hsum : (gross - target) * denominator +
+        ((target - 1) * denominator + denominator) =
+        gross * denominator := by
+      calc
+        (gross - target) * denominator +
+            ((target - 1) * denominator + denominator) =
+            (gross - target) * denominator + target * denominator := by
+              rw [htargetSplit]
+        _ = gross * denominator := htargetParts
+    omega
+  have hfeeLower :
+      gross - target ≤ gross * rate / denominator :=
+    (Nat.le_div_iff_mul_le hden).2 hfeeLowerProduct
+  have hfeeUpper :
+      gross * rate / denominator ≤ gross - target := by
+    apply (Nat.div_le_iff_le_mul hden).2
+    omega
+  have hfee : fee gross rate denominator = gross - target := by
+    unfold fee
+    omega
+  change gross - fee gross rate denominator = target
+  rw [hfee]
+  omega
+
+theorem grossForNet_le_of_net_ge (target rate denominator gross : Nat)
+    (htarget : 0 < target) (hrate : rate < denominator)
+    (hnet : target ≤ net gross rate denominator) :
+    grossForNet target rate denominator ≤ gross := by
+  have hden : 0 < denominator := by omega
+  let retained := denominator - rate
+  have hgross_ge : target ≤ gross := by
+    have hnetle := net_le_gross gross rate denominator hden hrate
+    omega
+  have hfee : fee gross rate denominator ≤ gross - target := by
+    unfold net at hnet
+    omega
+  have hfeeProduct :
+      gross * rate ≤ (gross - target) * denominator + denominator - 1 := by
+    apply (Nat.div_le_iff_le_mul hden).1
+    exact hfee
+  have hdecomp : gross * retained + gross * rate = gross * denominator := by
+    calc
+      gross * retained + gross * rate = gross * (retained + rate) := by
+        rw [Nat.mul_add]
+      _ = gross * denominator := by
+        rw [Nat.sub_add_cancel (Nat.le_of_lt hrate)]
+  have htargetParts : (gross - target) * denominator +
+      target * denominator = gross * denominator := by
+    calc
+      (gross - target) * denominator + target * denominator =
+          ((gross - target) + target) * denominator := by rw [Nat.add_mul]
+      _ = gross * denominator := by
+        rw [Nat.sub_add_cancel hgross_ge]
+  have htargetSplit : (target - 1) * denominator + denominator =
+      target * denominator := by
+    calc
+      (target - 1) * denominator + denominator =
+          (target - 1) * denominator + 1 * denominator := by simp
+      _ = ((target - 1) + 1) * denominator := by rw [← Nat.add_mul]
+      _ = target * denominator := by
+        rw [Nat.sub_add_cancel (by omega : 1 ≤ target)]
+  have hsum : (gross - target) * denominator +
+      ((target - 1) * denominator + denominator) =
+      gross * denominator := by
+    calc
+      (gross - target) * denominator +
+          ((target - 1) * denominator + denominator) =
+          (gross - target) * denominator + target * denominator := by
+            rw [htargetSplit]
+      _ = gross * denominator := htargetParts
+  have hproductLower : (target - 1) * denominator < gross * retained := by
+    omega
+  have hquotient : (target - 1) * denominator / retained < gross :=
+    (Nat.div_lt_iff_lt_mul (by omega)).2 hproductLower
+  have hgrossFormula :
+      grossForNet target rate denominator =
+        (target - 1) * denominator / retained + 1 := by
+    simp [grossForNet, Nat.ne_of_gt htarget, retained]
+  rw [hgrossFormula]
+  omega
 
 end SAV.FeeSoundness

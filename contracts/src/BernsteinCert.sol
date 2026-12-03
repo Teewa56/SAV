@@ -168,7 +168,7 @@ library BernsteinCert {
     }
 
     function _productGe(uint256 a, uint256 b, uint256 c, uint256 d)
-        private
+        internal
         pure
         returns (bool)
     {
