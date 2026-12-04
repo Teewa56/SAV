@@ -371,8 +371,6 @@ For these inputs, supplying a verified Y-in hint reduces exact-in gas from about
 
 The original numerical scripts remain at the repository root and require Python 3 and numpy. Run all Foundry checks with `forge test`, run library gas microbenchmarks with `forge test --match-contract BernsteinGasBenchmark -vvvv`, and run full-swap gas benchmarks with `forge test --match-contract CertifiedCurveGasBenchmark -vvvv`. Regenerate 1,260 evaluator cases plus certificate-checker cases and run their Solidity comparisons with `python3 offchain/certgen/check_solidity_differential.py`, and run fee bounds with `python3 offchain/reference/check_fee_bounds.py`. Generate the StableSwap sample with `python3 offchain/certgen/fit_stableswap.py --degree 12 --scale-bits 40 --amp 100`. Generate the simple certificate example with `python3 offchain/certgen/certificate.py examples/convex_quadratic.json`; its output is saved in `examples/convex_quadratic_certificate.json`. The certificate generator accepts local normalized power-basis coefficients as exact integers or rational strings, requires power-of-two piece widths per D7, and emits integer controls that define the certified curve.
 
-**Remaining evaluation work:** broaden multi-piece fuzzing to more edge cases and randomized input sequences; sweep StableSwap parameters and domains; and add full-swap parameter sweeps for StableSwap and multi-piece certificates. The arbitrary-degree real/integer Bernstein bridge and initial long multi-piece swap walks are now covered above.
-
 ---
 
 ## 10. Design decisions
@@ -485,59 +483,13 @@ sav/
 Tooling: Foundry, Lean 4 + Mathlib, Python (`fractions`, `numpy`, `mpmath`, `sympy`), Halmos or Certora, optionally Echidna. Install v4-core with `forge install Uniswap/v4-core@bea7f6d1c11cd5dc4f0d5151ffa37a1c239feee6 --no-git`; Foundry imports it through the configured remapping. A CREATE2 deployment helper remains to be added.
 
 ---
+## 15. Things I am still working on
 
-## 15. Roadmap
-
-**Phase 0: Settle the math** (mostly done)
-- [x] Lemma 1 with guard bits (proved, tested)
-- [x] Lemma M (proved, adversarially tested)
-- [x] Corrected (v), (v'), exact-in rule; numerical confirmation
-- [x] Specify proportional input fees and restate (ii), (iii), (v), (v') with the actual rounded fee (O3)
-- [x] Write the fee-free (v') proof in full
-- [x] Piecewise corollary 7.4 as a full proof, including per-piece E (finite recursive gluing and maximum of heterogeneous per-piece error bounds in `lean/SAV/Piecewise.lean`)
-- [x] Liquidity normalization and slack under deposits/withdrawals (O8): resolved by disabling native liquidity modifications (D12)
-
-**Phase 1: Off-chain core**
-- [x] Initial single/piecewise polynomial certificate generator with exact shape and C0 reports
-- [x] Degree-12 constant-product Chebyshev-series fit converted to Bernstein and certified; record m, M, E_k, Delta*, and a uniform approximation bound
-- [x] Degree-12 two-coin StableSwap benchmark fitted and shape-certified; sampled approximation error reported
-
-**Phase 2: On-chain core**
-- [x] Standalone Solidity proportional fee arithmetic; Foundry tests cover fee rounding, gross-for-net minimality, and fee-adjusted section 7.6 bounds
-- [x] `BernsteinCert`: shape/joint checks, rational slope validation, and guard-bit evaluator
-- [x] Python differential tests: 1,260 evaluator values plus certificate shape cases; include Solidity truncation = ceil on non-positive blends
-- [x] Evaluator/checker/piece-lookup microbenchmarks by degree, pieces, and k; full hook swap gas measured in five modes on a degree-12 certificate, plus StableSwap and a two-piece join-crossing case
-
-**Phase 3: Hook**
-- [x] `CertifiedCurveHook` and `SAVSwapRouter`: certificate validation, fee-aware exact-in/out in both directions, verified Y-in hints and bisection fallback; PoolManager/router tests cover every swap mode
-- [x] Native v4 liquidity add/remove blocked; hook reserves are seeded separately
-- [x] `CertifiedCurveHookFactory`: CREATE2 salt search, deployment, and creator-authorized reserve seeding
-- [~] Foundry fuzz/invariants: randomized four-direction sequences preserve slack for single-piece and piecewise curves; 256-run fuzzers now exercise 32-swap three-piece walks across a join and 48-swap quadratic-curve walks; still broaden curve families, domain edges, and input sequences
-
-**Phase 4: Formal verification**
-- [x] Lean: formalize and machine-check the repeated-layer induction for Lemma M
-- [x] Prove the two single-blend order laws and connect the ordered-control blend to Solidity's truncation-toward-zero recurrence
-- [x] Lean: prove the full scaled evaluator error bound and its closed-form rounding term
-- [x] Lean: show exact de Casteljau blends preserve the rational slope interval checked by the certificate
-- [x] Lean: prove adjacent differences in a de Casteljau row equal exact blends of the original control differences
-- [x] Lean: prove nonnegative second-difference controls remain nonnegative under exact blends
-- [x] Lean: propagate dual value/derivative numerators and prove the degree-scaled adjacent-difference identity
-- [x] Lean: prove exact dual derivative numerators are nonpositive for non-increasing controls and valid blend parameters
-- [x] Lean: define the Bernstein numerator and derivative-control formulas without Mathlib; prove evaluation and derivative base cases through degree two
-- [x] Lean: prove the Bernstein sum/de Casteljau evaluation identity for arbitrary degree, including the list-based `exactLayers` implementation
-- [x] Lean: prove arbitrary-degree real polynomial derivative and second-derivative identities for the recursive de Casteljau polynomial
-- [x] Lean: connect finite integer control-drop conditions to antitonicity and optional convexity on `[0,1]`
-- [x] Lean: identify the recursive real de Casteljau polynomial with the explicit real Bernstein-basis sum and scaled integer numerator
 - [~] Lean: formalize the per-piece accepted-condition specification and prove it implies ordered controls, slope-control bounds, and an antitone sampled evaluator; this is not a proof of the Solidity implementation
 - [~] Lean: model `SAVFee.fee`, `net`, and `grossForNet` over natural numbers; prove retained-fee decomposition, `net ≤ gross`, exact and least gross-for-net preimage, and its product bounds. Fee-aware wrappers connect these formulas to the four transition theorems. This assumes successful full-precision division results and does not verify `_mulDiv`
 - [~] Lean: derive the hook's four quote-branch premises from its binary searches, checked arithmetic, reserve writes, piece selection, and joins; these source-level refinements remain open
 - [ ] Symbolic checker-correctness evidence for the Solidity source and its 512-bit product-comparison assembly
-- [x] Model the four swap modes as integer state transitions and prove slack-monotonicity for each step and finite walks under the required quote/fee premises
 - [ ] Prove the Solidity quote, fee, and reserve-update code establishes the premises of the state-transition model end to end
-
-**Phase 5: Write-up**
-- [x] Draft proposal in `docs/proposal.md` around the certificate primitive and Margin Theorem, with formal-assurance limits stated
-- [~] Focused related-work review and DOI/source verification in `docs/literature-review.md`; systematic search and novelty assessment remain
 
 The hook currently requires `SAVSwapRouter` or an equivalent router: it settles trader input, then calls the hook to collect the hook's positive input delta in the same PoolManager unlock. A direct `PoolManager.swap` caller that does not collect this delta will fail unlock settlement. The hook checks that its address's low 14 bits equal `0x2a88`, so deployment needs CREATE2 salt mining. Liquidity changes are disabled. The owner must transfer seed balances to the hook before calling `seedReserves`.
 
@@ -579,44 +531,3 @@ The hook currently requires `SAVSwapRouter` or an equivalent router: it settles 
 - **E_k:** upper bound on e. **m, M:** bounds on |g'|. **Delta\* = E_k/m:** scale above which g_hat is strictly decreasing.
 - **P, Q:** feasibility predicates for Y-in and exact-out swaps. **Lemma M:** monotonicity of g_hat.
 - **ulp:** one integer unit of the relevant token. **Hook:** v4 contract customizing pool behavior.
-
-## Progress log
-
-| Date | What was done | Next |
-|---|---|---|
-| 2026-11-25 | Scoped to page-one idea; proposal; Margin Theorem first statement; README | Lemma 1 |
-| 2026-11-30 | Lemma 1 proved and tested; Lemma M proved and adversarially tested; (v), (v') corrected and tested; guard bits (D6) tested; README | Fees, certificate generator, Lean for Lemma M |
-| 2026-11-30 | Installed Lean 4.36.0; machine-checked the repeated-layer induction for Lemma M in `lean/SAV/LemmaM.lean` | Prove the blend laws for the concrete integer evaluator |
-| 2026-11-30 | Chose proportional input fees with floor-rounded fee retained in reserves; restated (ii), (iii), (v), (v') and completed the fee-free (v') proof | Certificate generator; fee implementation and fee-specific differential checks |
-| 2026-11-30 | Added fee arithmetic and exact evaluator references; fee-bound checks pass in 2,500 trials per swap direction. Added the exact-rational single/piecewise certificate generator; 8 generator checks pass and the sample certificate is emitted | Fit and certify a higher-degree constant-product approximation |
-| 2026-11-30 | Generated a degree-12 constant-product Chebyshev-series approximation and exact integer Bernstein certificate; uniform relative error bound 1.73674e-7, m=0.4444226, M=3.9999586, E_8=1.04296875 | StableSwap-like benchmark |
-| 2026-11-30 | Generated a degree-12, two-coin StableSwap fit for A=100, D=2W; integer shape certificate passes, sampled relative approximation error 2.704e-10; exact invariant root checked at balance and endpoints | Solidity fee handling; StableSwap parameter sweep |
-| 2026-11-30 | Added standalone `SAVFee.sol` with full-precision fee and gross-for-net arithmetic; 7 Foundry tests pass, including fee-adjusted (ii), (v), (v') unit-slope bounds; Python reference checks pass for 2,500 cases per direction | Lean blend laws; Bernstein Solidity checker |
-| 2026-11-30 | Added `lean/SAV/ConcreteBlend.lean`: machine-checked monotonicity in controls, antitonicity in the parameter, equivalence to Solidity's signed truncation step for ordered controls, and the resulting concrete evaluator antitonicity theorem | Bernstein Solidity checker and Python differential tests |
-| 2026-11-30 | Added `BernsteinCert.sol` with shape, rational slope, convexity, C0 joint, and guard-bit evaluation checks; 1,260 Python-generated evaluations plus Python certificate cases pass in Foundry. Corrected `require_convex=false` so the generator actually permits decreasing concave pieces when requested | Hook implementation and gas measurements |
-| 2026-12-01 | Added randomized two-piece certificate/evaluator checks, a piece-boundary swap, a CREATE2 factory, and a 256-run fuzz sequence across all four swap modes; full Foundry suite passes 20 tests | Multi-piece swap fuzzing and full hook gas measurements |
-| 2026-12-01 | Added 66 Foundry gas samples across degrees 1-16, 1-16 pieces, and guard bits 0-16. Degree-16 evaluation measured about 163.2k gas; degree-8 certificate validation scaled from 17.6k (1 piece) to 116.0k (8 pieces). Full suite passes 23 tests | Full hook swap transaction gas using realistic benchmark certificates |
-| 2026-12-01 | Added a 256-run piecewise swap sequence crossing the certificate join in both directions; checks slack after exact-input and exact-output trades. Full suite passes 24 tests | Full hook swap transaction gas using realistic benchmark certificates |
-| 2026-12-01 | Added five full v4 PoolManager/router/hook gas measurements on the degree-12 constant-product certificate; full Foundry suite passes 29 tests. Verified Y-in hint: 838.6k gas; bisection fallback: 6.424M; other modes: 698.4k–6.422M | Measure broader curve families and multi-piece swap gas; continue Lean formalization |
-| 2026-12-01 | Added full-swap gas cases for the degree-12 StableSwap curve (694,275 gas) and a two-piece degree-12 constant-product curve crossing its join (725,992 gas). Full suite passes 31 tests | Benchmark more directions and parameter points; continue Lean formalization |
-| 2026-12-01 | Added `lean/SAV/BlendError.lean` with a machine-checked bound `0 ≤ Q·ceilDiv(n,Q) − n < Q` for Q > 0, establishing the per-layer rounding residual used in Lemma 1. `lake build` succeeds | Prove the full evaluator error induction; formalize shape-condition implications |
-| 2026-12-01 | Extended `BlendError.lean` to machine-check the full de Casteljau error induction and the closed form `n(Q−1)Q^(n−1)` for internal rounding, then include final guard-bit rounding. `lake build` succeeds | Formalize Bernstein shape-condition implications |
-| 2026-12-01 | Added `lean/SAV/ShapeBounds.lean`: exact de Casteljau blends preserve a common interval, and the hook's rational slope cross-product checks imply scaled derivative-control bounds. `lake build` succeeds | Formalize the Bernstein derivative identity and convexity implication |
-| 2026-12-01 | Added the discrete adjacent-difference identity for exact de Casteljau rows, linking blended control differences to row differences. `lake build` succeeds | Formalize the classical Bernstein derivative identity and second-difference convexity |
-| 2026-12-01 | Added the second-difference control formula and proved exact blends preserve its nonnegativity. `lake build` succeeds | Connect both control identities to the classical derivative and convexity statements |
-| 2026-12-01 | Added `lean/SAV/DerivativeIdentity.lean`: forward-mode dual controls satisfy the exact degree-scaled derivative-control recurrence across repeated de Casteljau layers. `lake build` succeeds | Connect the algebraic derivative recurrence and curvature controls to real polynomial calculus |
-| 2026-12-02 | Proved in Lean that the dual derivative numerators are nonpositive when all control drops are nonnegative and `0 ≤ t ≤ Q` with `Q > 0`. Direct Lean compilation succeeds | Connect the exact control recurrences to classical real polynomial derivative and convexity statements |
-| 2026-12-02 | Added `lean/SAV/BernsteinPolynomial.lean` with the explicit integer binomial-sum numerator and adjacent/second-difference formulas. Machine-checked evaluation, derivative and dual-tangent identities through degree two, plus the degree-two second-derivative formula; the dual tangent carries a factor `Q` | Prove the finite-sum identities for arbitrary degree and connect the formal derivative formulas to actual polynomial derivatives |
-| 2026-12-02 | Added `lean/SAV/SwapSafety.lean`: the four quote/feasibility-based reserve transitions and arbitrary finite swap walks preserve or increase slack under an antitone curve and `net ≤ gross`. Full Lean build succeeds | Prove the on-chain checker establishes the transition premises and verify the checker implementation against its mathematical specification |
-| 2026-12-02 | Extended `lean/SAV/Piecewise.lean` from two-branch gluing to finite recursive piecewise curves. Lean proves global antitonicity from local segment antitonicity and exact joins, plus a uniform error bound equal to the maximum per-piece bound. Fixed outdated `max` lemma names so `lake build` succeeds again | Prove arbitrary-degree Bernstein sum/de Casteljau identities and derive the piecewise premises from the Bernstein certificate |
-| 2026-12-02 | Added arbitrary-degree Pascal and binomial boundary lemmas, plus machine-checked endpoint evaluations of the explicit Bernstein sum (`c_0 Q^n` and `c_n Q^n`). Full Lean build succeeds; the interior sum/de Casteljau bridge and general calculus identities remain open | Prove the arbitrary-degree interior finite-sum/de Casteljau identity, then connect derivative and second-difference controls to formal polynomial derivatives |
-| 2026-12-02 | Proved the arbitrary-degree one-step recurrence for the explicit binomial Bernstein sum using Pascal reindexing, including the boundary zero term. Added a function-indexed de Casteljau evaluator and proved its value equals the Bernstein sum at every degree and row index. Then proved the list-based `exactLayers` implementation equals that evaluator and reduces to the Bernstein numerator for every control list of length `n+1`. Full Lean build succeeds | Formalize actual polynomial calculus identities, connect derivative/curvature bounds to classical calculus, and address remaining non-Lean roadmap items |
-| 2026-12-02 | Proved arbitrary-degree algebraic identities connecting the derivative numerator to adjacent control differences and the second-derivative numerator to second differences; connected the dual de Casteljau tangent to `Q` times the derivative numerator. The full Lean build is warning-free. These identities are not yet interpreted as real derivatives | Connect the algebraic identities to classical polynomial calculus; proceed with checker-correctness evidence and the remaining roadmap items |
-| 2026-12-02 | Resolved O8 by documenting the existing no-liquidity policy (D12) and added a Foundry test that both native add- and remove-liquidity callbacks revert | Verify the targeted hook test and continue with the remaining formal/calculus and checker evidence |
-| 2026-12-02 | Added `lean/SAV/RealBernstein.lean` with Mathlib-backed arbitrary-degree real derivative and second-derivative identities for the recursive de Casteljau polynomial. Proved non-increasing controls imply antitonicity and nonnegative second differences imply convexity on `[0,1]`; direct Lean compilation succeeds | Prove the explicit real binomial-basis bridge; continue with symbolic checker evidence and the remaining roadmap items |
-| 2026-12-02 | Proved the recursive real control polynomial equals its explicit Bernstein-basis sum, and that its normalized evaluation scaled by `Q^n` equals the integer Bernstein numerator for nonzero `Q`. Full Lean build and all 32 Foundry tests pass | Formalize checker soundness and connect its validated premises to the swap-transition model |
-| 2026-12-02 | Added finite-list Lean corollaries matching the checker's strict-decrease and optional nonincreasing-drop conditions to antitonicity and convexity of the corresponding real Bernstein curve. These prove the mathematical consequences of the conditions, not yet that the Solidity checker implementation enforces them | Prove checker implementation soundness and connect hook quote/fee/reserve code to the swap model |
-| 2026-12-02 | Added `lean/SAV/CertificateSoundness.lean`: the per-piece specification records width/precision, signed-control and overflow guards, strict drops, optional convexity, and exact slope cross-products; these imply an ordered padded control family, slope bounds, and antitonicity. The specification includes hook-constructor checks but is not a proof of source refinement | Model actual Solidity arrays, piecewise endpoint selection, EVM arithmetic, fee implementation, and hook reserve writes |
-| 2026-12-02 | Added fuzz coverage for 32-step three-piece walks crossing a join and 48-step degree-two quadratic walks; both 256-run suites pass | Expand curve shapes, boundary scenarios, and randomized swap directions |
-| 2026-12-02 | Drafted `docs/proposal.md` and a focused DOI-checked `docs/literature-review.md`; both explicitly avoid an unverified novelty claim | Conduct a systematic prior-art search and revise the proposal after source-level checker verification |
-| 2026-12-02 | Added `lean/SAV/FeeSoundness.lean`: the integer fee specification proves nonnegative retained-fee decomposition, `net ≤ gross`, exact and least gross-for-net preimage, and lower/upper product bounds. Fee-aware wrappers connect the specified fee outputs to all four transition theorems | Prove the Solidity `_mulDiv` refinement and derive quote/search and reserve-update premises from the hook source |
