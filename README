@@ -517,7 +517,7 @@ The hook currently requires `SAVSwapRouter` or an equivalent router: it settles 
 | Lean integer-rounding formalization is slow | Prove real-valued conditions and Lemma M first; state clearly what is machine-checked vs argued |
 | Fee arithmetic differs between the proof and contract | Use the same `fee(q) = floor(r*q/B)` and `net(q)` definitions in both; differential-test them |
 
-## 17. Related work to position against (verify details and citations yourself)
+## 17. Related work 
 
 - **Formal verification of constant-product AMMs in Lean 4** .
 - **Bartoletti, Chiang, Lluch-Lafuente, "A theory of Automated Market Makers in DeFi."**
