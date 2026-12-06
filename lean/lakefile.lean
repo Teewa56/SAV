@@ -11,4 +11,5 @@ lean_lib SAV where
   roots := #[`SAV.LemmaM, `SAV.ConcreteBlend, `SAV.BlendError, `SAV.ShapeBounds,
     `SAV.DerivativeIdentity, `SAV.BernsteinPolynomial, `SAV.SwapSafety,
     `SAV.Piecewise, `SAV.RealBernstein, `SAV.Uint256Arithmetic,
-    `SAV.FeeSoundness, `SAV.CertificateSoundness, `SAV.HookRefinement]
+    `SAV.FeeSoundness, `SAV.CertificateSoundness, `SAV.SwapSearch,
+    `SAV.HookRefinement]

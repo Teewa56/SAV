@@ -1,4 +1,5 @@
 import SAV.CertificateSoundness
+import SAV.SwapSearch
 
 /-!
 Executable-spec bridge for the arithmetic performed in `beforeSwap`.
