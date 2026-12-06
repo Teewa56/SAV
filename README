@@ -454,9 +454,17 @@ The current proposal and focused related-work review are in [`docs/proposal.md`]
 ## 13. Verification plan
 
 1. **Lean 4 + Mathlib:** (a) Bernstein shape conditions; (b) Lemma M (induction over levels, only needs monotone rounding); (c) Lemma 1 over integers; (d) identify the recursive real de Casteljau polynomial with the explicit binomial-basis polynomial.
-2. **Checker correctness:** Certora or Halmos for symbolic checks; differential tests against `fractions.Fraction` references in `offchain/reference/`.
+2. **Checker correctness:** the normal, judge-runnable path is Foundry differential/property testing; optional symbolic harnesses are exposed as `check...` methods in `BernsteinCertTest`, but are not part of the default test command and are not represented as a completed proof.
 3. **Foundry invariants:** slack never decreases; any sequence returning x to x_0 leaves y >= y_0; g_hat non-increasing; reserves stay in [a, b]; checker rejects every coefficient set violating a condition; accepted inverse swaps satisfy the boundary rule; truncating division equals ceilDiv in the evaluator.
 4. **Stress:** extreme reserves, dust trades, repeated small swaps, both exact-in and exact-out, liquidity add/remove, boundary behavior, mismatched decimals.
+
+Run the bounded checker and fee verification set with:
+
+```sh
+forge test --match-contract 'BernsteinCertTest|SAVFeeTest'
+```
+
+This runs the 512-bit product-comparison reference fuzz test, checker differential vectors, and fee/gross-for-net tests without requiring Halmos or another symbolic-verification package. Run the full Solidity suite with `forge test`; build the Lean proofs with `cd lean && lake build`. Symbolic execution is deliberately opt-in: the `checkProductGeAllUint256` harness ranges over four unconstrained 256-bit inputs and can require substantial memory/time, so do not include it in routine CI or run it on a memory-constrained machine.
 
 ## 14. Suggested repository layout
 
