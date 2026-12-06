@@ -271,7 +271,8 @@ contract CertifiedCurveHook is IHooks {
         uint256 hi = reserveX - _domainLeft();
         uint256 threshold = _value(reserveX) + netY;
         while (lo < hi) {
-            uint256 mid = lo + (hi - lo + 1) / 2;
+            uint256 distance = hi - lo;
+            uint256 mid = lo + distance / 2 + distance % 2;
             if (_value(reserveX - mid) <= threshold) lo = mid;
             else hi = mid - 1;
         }
